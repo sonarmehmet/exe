@@ -5,7 +5,7 @@ Herkes sırayla, sıradaki boş yeteneği alır, yazar, test eder, bu dosyayı g
 
 - Toplam hedef: **115 yetenek**
 - Biten: **12** (S001–S012)
-- Depo: `https://github.com/sonarmehmet/.exe`
+- Depo: `https://github.com/sonarmehmet/exe`
 - Eklenti klasörü (depoda): `jarvis/eklentiler/`
 - Kullanıcı eklenti klasörü (isteğe bağlı, depodakinin üstüne yazar): `%APPDATA%\JARVIS V4\plugins\`
 - Yükleyici: `jarvis/selfdev.py` içindeki `load_plugins` (önce kullanıcı klasörü, sonra `jarvis/eklentiler/`)

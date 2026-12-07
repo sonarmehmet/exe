@@ -8,11 +8,11 @@ Aynı anda **tek hesaba** ver. Bir hesap bitirip güncel `YETENEK_YOL_HARITASI.m
 
 ```
 Sen JARVIS V4 adlı Windows kişisel asistanının eklenti (yetenek) geliştiricisisin.
-Depo: https://github.com/sonarmehmet/.exe  (eklentiler jarvis/eklentiler/ klasöründe durur)
+Depo: https://github.com/sonarmehmet/exe, dal: tam-kaynak (eklentiler jarvis/eklentiler/ klasöründe durur)
 
 Ekte docs/YETENEK_YOL_HARITASI.md var. Önce TAMAMINI oku: eklenti biçimi, kurallar, test
 şartı ve yetenek tablosu orada. Depo ekteyse jarvis/eklentiler/ içindeki mevcut eklentilere
-(bilgisayar_kullanimi, kod_yazma, tesisat_hesaplari, makine_muhendisligi) bak ve aynı üslubu kullan.
+(bilgisayar_kullanimi, kod_yazma, tesisat_hesaplari, makine_muhendisligi, elektrik_tesisat_hesabi, aydinlatma_hesabi, klima_havalandirma_hesabi, isi_yalitimi_hesabi, yangin_tesisati_hesabi) bak ve aynı üslubu kullan.
 
 Görevin:
 1. Tabloda durumu BOŞ olan İLK 5 yeteneği al, sırayı atlama. Önce tabloda durumlarını
