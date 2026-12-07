@@ -4,7 +4,7 @@ Bu dosya, JARVIS'e yetenek (eklenti) yazan **tüm Claude hesaplarının ortak s�
 Herkes sırayla, sıradaki boş yeteneği alır, yazar, test eder, bu dosyayı günceller ve geri verir.
 
 - Toplam hedef: **115 yetenek**
-- Biten: **7** (S001–S007)
+- Biten: **12** (S001–S012)
 - Depo: `https://github.com/sonarmehmet/.exe`
 - Eklenti klasörü (depoda): `jarvis/eklentiler/`
 - Kullanıcı eklenti klasörü (isteğe bağlı, depodakinin üstüne yazar): `%APPDATA%\JARVIS V4\plugins\`
@@ -121,11 +121,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 
 | No | Eklenti adı | Kapsam | Durum |
 |---|---|---|---|
-| S008 | elektrik_tesisat_hesabi | Kablo kesiti, gerilim düşümü, akım taşıma, sigorta seçimi | BOŞ |
-| S009 | aydinlatma_hesabi | Lüks seviyesi, armatür sayısı, kullanım faktörü | BOŞ |
-| S010 | klima_havalandirma_hesabi | Soğutma yükü, taze hava, psikrometri, split/VRF kapasite | BOŞ |
-| S011 | isi_yalitimi_hesabi | U değeri, katman hesabı, ısı kaybı, yoğuşma kontrolü | BOŞ |
-| S012 | yangin_tesisati_hesabi | Sprinkler, yangın dolabı, hidrant debisi ön hesabı | BOŞ |
+| S008 | elektrik_tesisat_hesabi | Kablo kesiti, gerilim düşümü, akım taşıma, sigorta seçimi | BİTTİ |
+| S009 | aydinlatma_hesabi | Lüks seviyesi, armatür sayısı, kullanım faktörü | BİTTİ |
+| S010 | klima_havalandirma_hesabi | Soğutma yükü, taze hava, psikrometri, split/VRF kapasite | BİTTİ |
+| S011 | isi_yalitimi_hesabi | U değeri, katman hesabı, ısı kaybı, yoğuşma kontrolü | BİTTİ |
+| S012 | yangin_tesisati_hesabi | Sprinkler, yangın dolabı, hidrant debisi ön hesabı | BİTTİ |
 | S013 | temiz_pis_su_hesabi | Armatür birim değeri, tesisat debisi, pis su boru çapı | BOŞ |
 | S014 | dogalgaz_tesisati_hesabi | Gaz debisi, boru çapı, basınç düşümü, sayaç seçimi | BOŞ |
 | S015 | gunes_enerjisi_tasarimi | PV panel sayısı, invertör, üretim tahmini, geri ödeme | BOŞ |
@@ -264,6 +264,7 @@ Her Claude, bitirdiği turda buraya kısa bir not ekler.
 | Tur | Hesap etiketi | Yetenekler | Notlar / varsayımlar / eksikler |
 |---|---|---|---|
 | 0 | Claude (ilk tur) | S004–S007 | Windows'ta denenmedi. `bilgisayar_kullanimi` için pyautogui ve Pillow gerekebilir. |
+| 1 | Claude (geliştirici hesabı) | S008–S012 | Yalnızca standart kütüphane; Linux'ta 44 testle denendi, Windows'ta denenmedi. Standart tablolarından gelen değerler (kişi başı taze hava, tasarım yoğunluğu, CU, kablo akım taşıma kapasitesi, lambda ve mu) koda gömülmedi, kullanıcıdan alınır. Gömülü olanlar: standart kablo kesiti ve sigorta serileri, Sch40 boru iç çapları, ISO 6946 yüzey dirençleri, tipik split BTU serisi (kataloğa bakılmalı). Çakışma notu: `klima_havalandirma_hesabi` (kapasite) ve `yangin_tesisati_hesabi` (sprinkler, Hazen-Williams) uygulamadaki yerleşik `quick_estimate` ve `sprinkler_calc` araçlarıyla kısmen örtüşür; eklentiler ek olarak psikrometri, yoğuşma, yangın dolabı, depo ve pompa hesaplarını getirir. Eksikler: kısa devre ve seçicilik, UGR, yıllık yoğuşma dengesi, ayrıntılı soğutma yükü (kabuk yükü hesabı yok), hidrolik ağ (döngü) hesabı. |
 |   |   |   |   |
 
 ---

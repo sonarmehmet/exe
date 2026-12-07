@@ -58,6 +58,9 @@ class Temel(unittest.TestCase):
             p = mock.patch.object(target, value[0], value[1])
             p.start()
             self.addCleanup(p.stop)
+        p = mock.patch.object(selfdev, "bundled_plugins_dir", lambda: root / "paketli_yok")  # gerçek jarvis/eklentiler testi karıştırmasın
+        p.start()
+        self.addCleanup(p.stop)
         p = mock.patch.object(selfdev, "_make_tool", lambda **kw: types.SimpleNamespace(**kw))
         p.start()
         self.addCleanup(p.stop)
