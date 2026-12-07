@@ -1,3 +1,13 @@
-﻿.venv/
+.venv/
+venv/
 __pycache__/
 *.log
+build/
+dist/
+*.spec
+.idea/
+.vscode/
+.DS_Store
+
+# jarvis/**/*.pyc dosyaları uygulamanın çalışan kodudur (kaynağı geri çıkarılamadı); ignore edilmemeli.
+!jarvis/**/*.pyc

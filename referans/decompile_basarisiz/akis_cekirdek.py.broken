@@ -1,0 +1,1052 @@
+# Decompiled with PyLingual (https://pylingual.io)
+# Internal filename: 'jarvis\\akis_cekirdek.py'
+# Bytecode version: 3.12.0rc2 (3531)
+# Source timestamp: 1970-01-01 00:00:00 UTC (0)
+
+"""akış v1 çekirdeği (MESAJ kutusu) — Yayın/araclar/akis_cekirdek.py\'nin masaüstü kopyası.\n\nTek fark: kurallar akis_kurallar.json yerine üretilmiş jarvis/akis_rules.py\'den (aynı içerik, RULES_SHA256) gelir;\ngerisi araçtakiyle satır satır aynıdır ve aynı vektörlerle denenir (tests/test_akis.py). Araçtaki çekirdek değişirse\nbu dosya yeniden kopyalanır. Ağ, saat ve depolama dışarıdan verilir: modül hiçbir şey yazmaz, ağa çıkmaz, ekrana basmaz.\n"""
+from __future__ import annotations
+import base64
+import binascii
+import copy
+import datetime as dt
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+ARAC = Path(__file__).resolve().parent
+KURALLAR_YOLU = ARAC / 'akis_kurallar.json'
+def _yinelenensiz(ciftler):
+    d = {}
+    for k, v in ciftler:
+        if k in d:
+            raise ValueError(f'akis_kurallar.json: yinelenen anahtar {k!r}')
+        else:
+            d[k] = v
+    return d
+def kurallar_yukle(yol: Path=KURALLAR_YOLU) -> tuple[dict, bytes]:
+    bayt = yol.read_bytes()
+    return (json.loads(bayt.decode('utf-8'), object_pairs_hook=_yinelenensiz), bayt)
+from .akis_rules import RULES as _RULES, RULES_SHA256 as _RULES_SHA256
+R = copy.deepcopy(_RULES)
+KURALLAR_SHA256 = _RULES_SHA256
+SEMA = R['schemas']
+PLATFORMLAR: tuple[str, ...] = tuple(R['platforms']['values'])
+TURLER: tuple[str, ...] = tuple(R['types']['values'])
+MAKS = R['max_bytes']
+S = R['ui']['strings']
+def sha256(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+class BelgeHatasi(ValueError):
+    """Belge düzeyinde geçersiz (§3.1): bütün belge reddedilir."""
+class Sayi:
+    """Ham JSON sayı belirteci. Tamsayılık değerden değil belirteçten anlaşılır (§3.2)."""
+    __slots__ = ('belirtec',)
+    def __init__(self, belirtec: str):
+        self.belirtec = belirtec
+    def __eq__(self, o):
+        return isinstance(o, Sayi) and o.belirtec == self.belirtec
+    def __hash__(self):
+        return hash(self.belirtec)
+    def __repr__(self):
+        return f'Sayi({self.belirtec})'
+_SAYI = re.compile('-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?')
+_HEX4 = re.compile('[0-9A-Fa-f]{4}')
+_KACIS = {'"': '"', '\\': '\\', '/': '/', 'b': '\x08', 'f': '\x0c', 'n': '\n', 'r': '\r', 't': '\t'}
+_BOSLUK = frozenset((chr(b) for b in R['json']['whitespace_bytes']))
+DERINLIK_MAKS = R['json']['max_depth']
+class _Ayristirici:
+    def __init__(self, s: str):
+        self.s, self.i = (s, 0)
+    def bosluk(self):
+        s, i = (self.s, self.i)
+        while i < len(s) and s[i] in _BOSLUK:
+                i += 1
+        self.i = i
+    def _bak(self) -> str:
+        return self.s[self.i] if self.i < len(self.s) else ''
+    def deger(self, ust: int):
+        self.bosluk()
+        c = self._bak()
+        if c == '{':
+            return self.nesne(ust + 1)
+        else:
+            if c == '[':
+                return self.dizi(ust + 1)
+            else:
+                if c == '\"':
+                    return self.dizgi()
+                else:
+                    for yazi, d in [('true', True), ('false', False), ('null', None)]:
+                        if self.s.startswith(yazi, self.i):
+                            self.i += len(yazi)
+                            return d
+                    m = _SAYI.match(self.s, self.i)
+                    if m:
+                        self.i = m.end()
+                        return Sayi(m.group())
+                    else:
+                        raise BelgeHatasi('geçersiz değer' if c else 'beklenmeyen son')
+    def nesne(self, derinlik: int) -> dict:
+        # ***<module>._Ayristirici.nesne: Failure: Different control flow
+        if derinlik > DERINLIK_MAKS:
+            raise BelgeHatasi('derinlik')
+        else:
+            self.i += 1
+            d = {}
+            self.bosluk()
+            if self._bak() == '}':
+                self.i += 1
+                return d
+            else:
+                while True:
+                    self.bosluk()
+                    if self._bak() != '\"':
+                        raise BelgeHatasi('anahtar bekleniyordu')
+                    else:
+                        k = self.dizgi()
+                        if k in d:
+                            raise BelgeHatasi('yinelenen anahtar')
+                        else:
+                            self.bosluk()
+                            if self._bak() != ':':
+                                raise BelgeHatasi('\':\' bekleniyordu')
+                            else:
+                                self.i += 1
+                                d[k] = self.deger(derinlik)
+                                self.bosluk()
+                                c = self._bak()
+                                self.i += 1
+                                if not c == ',':
+                                    if c == '}':
+                                        return d
+                                    else:
+                                        raise BelgeHatasi('\',\' ya da \'}\' bekleniyordu')
+    def dizi(self, derinlik: int) -> list:
+        # ***<module>._Ayristirici.dizi: Failure: Compilation Error
+        if derinlik > DERINLIK_MAKS:
+            raise BelgeHatasi('derinlik')
+        else:
+            self.i += 1
+            a = []
+            self.bosluk()
+            if self._bak() == ']':
+                self.i += 1
+                return a
+            else:
+                a.append(self.deger(derinlik))
+                self.bosluk()
+                c = self._bak()
+                self.i += 1
+                if c == ',':
+                    continue
+                else:
+                    if c == ']':
+                        return a
+                    else:
+                        raise BelgeHatasi('\',\' ya da \']\' bekleniyordu')
+    def _u(self, i: int) -> int:
+        h = self.s[i + 2:i + 6]
+        if not _HEX4.fullmatch(h):
+            raise BelgeHatasi('geçersiz \\u kaçışı')
+        else:
+            return int(h, 16)
+    def dizgi(self) -> str:
+        # ***<module>._Ayristirici.dizgi: Failure: Compilation Error
+        s, i = (self.s, self.i + 1)
+        parca, bas = ([], i)
+        while True:
+            while True:
+                if i >= len(s):
+                    raise BelgeHatasi('bitmemiş dizgi')
+                c = s[i]
+                if c == '\"':
+                    parca.append(s[bas:i])
+                    self.i = i + 1
+                    return ''.join(parca)
+                if c == '\\':
+                    parca.append(s[bas:i])
+                    e = s[i + 1:i + 2]
+                    if e in _KACIS:
+                        parca.append(_KACIS[e])
+                        i += 2
+                    else:
+                        if e == 'u':
+                            birim = self._u(i)
+                            i += 6
+                            if 55296 <= birim <= 56319:
+                                if s[i:i + 2] != '\\u':
+                                    raise BelgeHatasi('yalnız vekil')
+                                else:
+                                    ikinci = self._u(i)
+                                    if not 56320 <= ikinci <= 57343:
+                                            raise BelgeHatasi('yalnız vekil')
+                                        else:
+                                            i += 6
+                                            birim = 65536 + (birim - 55296 << 10) + (ikinci - 56320)
+                            else:
+                                if 56320 <= birim <= 57343:
+                                    raise BelgeHatasi('yalnız vekil')
+                            parca.append(chr(birim))
+                        else:
+                            raise BelgeHatasi('geçersiz kaçış')
+                    bas = i
+                else:
+                    if ord(c) < 32:
+                        raise BelgeHatasi('dizgide ham kontrol karakteri')
+                    else:
+                        i += 1
+def json_ayristir(govde: bytes) -> dict:
+    """§3.1: katı UTF-8, BOM yok, RFC 8259, üst düzey nesne, derinlik ≤ 32, yinelenen anahtar ve yalnız vekil yok."""
+    if govde[:3] == b'\xef\xbb\xbf':
+        raise BelgeHatasi('BOM')
+    else:
+        try:
+            s = govde.decode('utf-8')
+        except UnicodeDecodeError as e:
+            raise BelgeHatasi('katı UTF-8 değil') from e
+        a = _Ayristirici(s)
+        deger = a.deger(0)
+        a.bosluk()
+        if a.i != len(s):
+            raise BelgeHatasi('değerden sonra fazlalık')
+        else:
+            if not isinstance(deger, dict):
+                raise BelgeHatasi('üst düzey değer nesne değil')
+            else:
+                return deger
+_TAMSAYI = re.compile(R['integers']['token_regex'])
+TAMSAYI_MAKS = R['integers']['max']
+def tamsayi(v) -> int | None:
+    """Bilinen tamsayı alanı: belirteç token_regex\'e uyar ve değer ≤ 2^53−1; yoksa None."""
+    if isinstance(v, Sayi) and _TAMSAYI.fullmatch(v.belirtec):
+        n = int(v.belirtec)
+        if n <= TAMSAYI_MAKS:
+            return n
+    return None
+_B64 = re.compile(R['base64']['regex'])
+def b64_coz(v) -> bytes | None:
+    """Kanonik, dolgulu standart base64 (§3.3); geçersizse None."""
+    if not isinstance(v, str) or v == '' or (not _B64.fullmatch(v)):
+        return None
+    else:
+        try:
+            b = base64.b64decode(v, validate=True)
+        except (binascii.Error, ValueError):
+            return None
+        return b if base64.b64encode(b).decode('ascii') == v else None
+def b64(b: bytes) -> str:
+    return base64.b64encode(b).decode('ascii')
+DESEN = {ad: re.compile(d) for ad, d in R['patterns'].items()}
+_PR = R['pattern_rules']
+def ascii_mi(v: str) -> bool:
+    return all(('!' <= c <= '~' for c in v))
+def desen(ad: str, v) -> bool:
+    """ASCII ön denetimi + bütün dizgi eşlemesi (§3.4). SITE ve AD_TARGET ek kuralları ayrı işlevlerde."""
+    return isinstance(v, str) and ascii_mi(v) and (DESEN[ad].fullmatch(v) is not None)
+def site_mi(v) -> bool:
+    if not desen('SITE', v):
+        return False
+    else:
+        ilk = v[len('https://unlualp.com/'):].split('/')[0]
+        return not (ilk and ilk in _PR['SITE']['reserved_first_segments'])
+def ad_alani(target: str) -> str:
+    """pattern_rules.AD_TARGET.host: \'https://\' ile ilk \'/\' ya da \'?\' (ya da son) arası."""
+    return re.split('[/?]', target[len('https://'):], maxsplit=1)[0]
+def reklam_hedefi_mi(v) -> bool:
+    k = _PR['AD_TARGET']
+    if not desen('AD_TARGET', v) or len(v) > k['total_max']:
+        return False
+    else:
+        alan = ad_alani(v)
+        if len(alan) > k['host_max'] or any((e.startswith(k['label_prefix_forbidden']) for e in alan.split('.'))):
+            return False
+        else:
+            if any((alan == y or alan.endswith('.' + y) for y in k['deny_hosts_and_subdomains'])):
+                return False
+            else:
+                yol = v[len('https://') + len(alan):].split('?', 1)[0]
+                return not any((p.lower().replace('%2e', '.') in ('.', '..') for p in yol.split('/')))
+def tam_desen(ad: str, v) -> bool:
+    """Vektörlerdeki \'desen\' türü: desen + (SITE, AD_TARGET için) pattern_rules ek kuralları."""
+    if ad == 'SITE':
+        return site_mi(v)
+    else:
+        if ad == 'AD_TARGET':
+            return reklam_hedefi_mi(v)
+        else:
+            return desen(ad, v)
+_K = R['crypto']
+P = int(_K['curve']['p'], 16)
+B = int(_K['curve']['b'], 16)
+N = int(_K['curve']['n'], 16)
+YARIM_N = int(_K['curve']['half_n'], 16)
+SPKI_ONEK = bytes.fromhex(_K['spki']['prefix_hex'])
+SPKI_BAYT = _K['spki']['bytes']
+DER_MIN = _K['signature']['der_bytes_min']
+DER_MAKS = _K['signature']['der_bytes_max']
+assert YARIM_N == N >> 1
+def der_coz(b) -> tuple[int, int] | None:
+    """Katı DER SEQUENCE { INTEGER r, INTEGER s }; geçersizse None (§3.6)."""
+    # ***<module>.der_coz: Failure: Compilation Error
+    if not isinstance(b, (bytes, bytearray)) or not DER_MIN <= len(b) <= DER_MAKS:
+                return
+            else:
+                if b[0] != 48 or b[1] >= 128 or b[1] + 2 != len(b):
+                    return None
+                else:
+                    i, deg = (2, [])
+                    for _ in range(2):
+                        pass
+                if i + 2 > len(b) or b[i] != 2:
+                    return None
+                else:
+                    u = b[i + 1]
+                    if 1 <= u <= 33:
+                            return None
+                        else:
+                            ic = b[i + 2:i + 2 + u]
+                            if ic[0] >= 128 or (ic[0] == 0 and (not (u > 1 and ic[1] >= 128))):
+                                return None
+                            else:
+                                deg.append(int.from_bytes(ic, 'big'))
+                                i += 2 + u
+                    else:
+                        return
+            if i != len(b):
+                return
+            else:
+                r, s = deg
+                return (r, s) if 1 <= r <= N - 1 and 1 <= s <= N - 1 else None
+    return None
+def der_kodla(r: int, s: int) -> bytes:
+    def tam(x: int) -> bytes:
+        b = x.to_bytes(max(1, (x.bit_length() + 7) // 8), 'big')
+        if b[0] & 128:
+            b = b'\x00' + b
+        return b'\x02' + bytes([len(b)]) + b
+    ic = tam(r) + tam(s)
+    return b'0' + bytes([len(ic)]) + ic
+def yuksek_s_mi(der: bytes) -> bool:
+    rs = der_coz(der)
+    return rs is not None and rs[1] > YARIM_N
+def dusuk_s(der: bytes) -> bytes:
+    """s > n/2 ise s = n − s (araç her imzayı böyle yazar)."""
+    rs = der_coz(der)
+    if rs is None:
+        raise ValueError('geçersiz DER imza')
+    else:
+        r, s = rs
+        return der_kodla(r, N - s if s > YARIM_N else s)
+def spki_coz(b) -> tuple[int, int] | None:
+    """Tam 91 bayt, sabit önek, eğri üstünde nokta; istemci noktayı kendisi denetler (§3.6)."""
+    if not isinstance(b, (bytes, bytearray)) or len(b) != SPKI_BAYT or bytes(b[:len(SPKI_ONEK)]) != SPKI_ONEK:
+        return None
+    else:
+        x = int.from_bytes(b[27:59], 'big')
+        y = int.from_bytes(b[59:91], 'big')
+        if x >= P or y >= P or (y * y - (x * x * x - 3 * x + B)) % P != 0:
+            return None
+        else:
+            return (x, y)
+def kid(spki: bytes) -> str:
+    return hashlib.sha256(spki).digest()[:8].hex()
+def dogrula(spki: bytes, ileti: bytes, der: bytes) -> bool:
+    """ECDSA P-256 + SHA-256; yüksek S de kabul (crypto.signature.verifier_accepts_high_s)."""
+    if spki_coz(spki) is None or der_coz(der) is None:
+        return False
+    else:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        try:
+            anahtar = serialization.load_der_public_key(bytes(spki))
+            anahtar.verify(bytes(der), ileti, ec.ECDSA(hashes.SHA256()))
+        except (InvalidSignature, ValueError, TypeError):
+            return False
+        return True
+def yazilim_imzala(ozel, ileti: bytes) -> bytes:
+    """Yazılım anahtarıyla imza (vektörler, testler, yedek): her zaman düşük S."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    return dusuk_s(ozel.sign(ileti, ec.ECDSA(hashes.SHA256())))
+def ozelden_spki(ozel) -> bytes:
+    from cryptography.hazmat.primitives import serialization
+    return ozel.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+_T = R['text']
+_YASAK = re.compile('[' + ''.join((f'\\U{int(a, 16):08x}-\\U{int(b, 16):08x}' for a, b in _T['forbidden_code_points'])) + ']')
+def yasak_var(v: str) -> bool:
+    return _YASAK.search(v) is not None
+def metin_mi(v, en_cok: int) -> bool:
+    return isinstance(v, str) and R['item']['limits']['text_min'] <= len(v) <= en_cok and (not yasak_var(v))
+def sec(d: dict, dil: str) -> str:
+    """Alan alan dil seçimi: İngilizce arayüzde en varsa en, yoksa tr."""
+    if dil == 'en' and 'en' in d:
+        return d['en']
+    else:
+        return d['tr']
+_TR = R['trust']
+_L = R['list']
+def liste_coz(govde: bytes) -> tuple[dict | None, str]:
+    """§4.2\'nin bağlamsız denetimleri (epoch = durum epoch\'u hariç); (liste, \'\') ya da (None, neden)."""
+    # ***<module>.liste_coz: Failure: Compilation Error
+    try:
+        d = json_ayristir(govde)
+    except BelgeHatasi as e:
+        return (None, f'belge: {e}')
+    if d.get('schema') != SEMA['list']:
+        return (None, 'schema')
+    else:
+        epoch = tamsayi(d.get('epoch'))
+        if epoch is None or not _TR['epoch_min'] <= epoch <= _TR['epoch_max']:
+                    return (None, 'epoch')
+                else:
+                    seq = tamsayi(d.get('seq'))
+                    if seq is None or not _TR['seq_min'] <= seq <= _TR['seq_max']:
+                                return (None, 'seq')
+                            else:
+                                issued = tamsayi(d.get('issued'))
+                                if issued is None:
+                                    return (None, 'issued')
+                                else:
+                                    expires = tamsayi(d.get('expires'))
+                                    if expires is None or not (expires > issued and expires - issued <= _L['validity_max_s_client']):
+                                        return (None, 'expires')
+                                    else:
+                                        items = d.get('items')
+                                        if not isinstance(items, list):
+                                            return (None, 'items')
+                                        else:
+                                            return ({'epoch': epoch, 'seq': seq, 'issued': issued, 'expires': expires, 'items': items}, '')
+                    return (None, 'seq')
+        return (None, 'epoch')
+def _imza_alani(v) -> bytes | None:
+    b = b64_coz(v)
+    return b if b is not None and der_coz(b) is not None else None
+def zarf_coz(govde: bytes) -> tuple[dict | None, str]:
+    # irreducible cflow, using cdg fallback
+    """§7.3 zarf biçimi; tutmazsa env_invalid."""
+    # ***<module>.zarf_coz: Failure: Compilation Error
+    try:
+        d = json_ayristir(govde)
+    except BelgeHatasi as e:
+        return (None, f'belge: {e}')
+    if d.get('schema') != SEMA['envelope']:
+        return (None, 'schema')
+    if not desen('KID', d.get('kid')):
+        return (None, 'kid')
+    if not desen('SHA256', d.get('sha256')):
+        return (None, 'sha256')
+    sig = _imza_alani(d.get('sig'))
+    if sig is None:
+        return (None, 'sig')
+    kr = None
+    if 'key_record' in d:
+        k = d['key_record']
+        if not isinstance(k, dict):
+            return (None, 'key_record')
+        if not all((isinstance(k.get(a), str) for a in ['record', 'kid', 'sig'])):
+            return (None, 'key_record üyeleri')
+        rec = b64_coz(k['record'])
+        if rec is not None:
+            if not 1 <= len(rec) <= MAKS['key_record_decoded']:
+                    return (None, 'key_record.record')
+                else:
+                    if not desen('KID', k['kid']):
+                        return (None, 'key_record.kid')
+                    else:
+                        ksig = _imza_alani(k['sig'])
+                        if ksig is None:
+                            return (None, 'key_record.sig')
+                        else:
+                            kr = {'record': rec, 'kid': k['kid'], 'sig': ksig}
+            return (None, 'key_record.record')
+        return ({'kid': d['kid'], 'sha256': d['sha256'], 'sig': sig, 'key_record': kr}, '')
+def kayit_coz(govde: bytes, yedek_kid: str) -> tuple[dict | None, str]:
+    """§7.4 bağlamsız anahtar kaydı denetimi; tutmazsa rec_invalid."""
+    # ***<module>.kayit_coz: Failure: Compilation Error
+    try:
+        d = json_ayristir(govde)
+    except BelgeHatasi as e:
+        return (None, f'belge: {e}')
+    if d.get('schema') != SEMA['key_record']:
+        return (None, 'schema')
+    else:
+        epoch = tamsayi(d.get('epoch'))
+        if epoch is None or not _TR['record_epoch_min'] <= epoch <= _TR['epoch_max']:
+                    return (None, 'epoch')
+                else:
+                    if tamsayi(d.get('issued')) is None:
+                        return (None, 'issued')
+                    else:
+                        rv = d.get('revoke')
+                        if not isinstance(rv, list) or len(rv) > _TR['record_revoke_max']:
+                            return (None, 'revoke')
+                        else:
+                            if not all((desen('KID', x) for x in rv)) or len(set(rv)) != len(rv) or yedek_kid in rv:
+                                return (None, 'revoke öğeleri')
+                            else:
+                                birincil = None
+                                if 'primary' in d:
+                                    p = d['primary']
+                                    if not isinstance(p, dict):
+                                        return (None, 'primary')
+                                    else:
+                                        pk, spki = (p.get('kid'), b64_coz(p.get('spki')))
+                                        if not desen('KID', pk) or spki is None or spki_coz(spki) is None:
+                                            return (None, 'primary biçimi')
+                                        else:
+                                            if kid(spki) != pk or pk == yedek_kid or pk in rv:
+                                                return (None, 'primary kid')
+                                            else:
+                                                birincil = {'kid': pk, 'spki': spki}
+                                return ({'epoch': epoch, 'issued': tamsayi(d['issued']), 'revoke': list(rv), 'primary': birincil}, '')
+        return (None, 'epoch')
+def gizle_coz(govde: bytes) -> tuple[bool | None, str]:
+    """§9 \'sayılır\' koşulunun belge kısmı: schema tam ve hide_all JSON boolean."""
+    try:
+        d = json_ayristir(govde)
+    except BelgeHatasi as e:
+        return (None, f'belge: {e}')
+    if d.get('schema') != SEMA['hide']:
+        return (None, 'schema')
+    else:
+        v = d.get('hide_all')
+        return (v, '') if type(v) is bool else (None, 'hide_all')
+_LIM = R['item']['limits']
+URL_MAKS = _PR['url_max']
+HEDEF_MAKS = _PR['target_max']
+def _baglanti_tamam(m: dict, tur: str) -> bool:
+    var_u, var_t = ('url' in m, 'target' in m)
+    u, t = (m.get('url'), m.get('target'))
+    if tur == 'update' and (not var_u) and (not var_t):
+        return True
+    else:
+        if not var_u or not var_t or (not isinstance(u, str)) or (not isinstance(t, str)):
+            return False
+        else:
+            if len(u) > URL_MAKS or len(t) > HEDEF_MAKS:
+                return False
+            else:
+                if tur == 'video':
+                    return u == t and (desen('IG_REEL', t) or desen('YT_SHORT', t))
+                else:
+                    if tur == 'update':
+                        if u != t:
+                            return False
+                        else:
+                            if site_mi(t):
+                                return True
+                            else:
+                                if desen('APP_STORE_SELF', t):
+                                    return m['platforms'] == list(_PR['APP_STORE_SELF']['item_platforms_exactly'])
+                                else:
+                                    if desen('PLAY_SELF', t):
+                                        return m['platforms'] == list(_PR['PLAY_SELF']['item_platforms_exactly'])
+                                    else:
+                                        return False
+                    else:
+                        return desen('GIT', u) and reklam_hedefi_mi(t)
+def _mesaj_sonucu(m, issued: int, alinan: set) -> str:
+    # ***<module>._mesaj_sonucu: Failure detected at line number 368 and instruction offset 140: Different bytecode
+    if not isinstance(m, dict):
+        return 'not_object'
+    else:
+        i = m.get('id')
+        if not desen('ID', i):
+            return 'bad_id'
+        else:
+            if i in alinan:
+                return 'duplicate_id'
+            else:
+                alinan.add(i)
+                tur = m.get('type')
+                if 'type' not in m or not isinstance(tur, str):
+                    return 'bad_type'
+                else:
+                    if tur not in TURLER:
+                        return 'unknown_type'
+                    else:
+                        ti = m.get('title')
+                        if not isinstance(ti, dict) or not metin_mi(ti.get('tr'), _LIM['title_max']) or (not 'en' in ti and (not metin_mi(ti['en'], _LIM['title_max']))):
+                            return 'bad_title'
+                        else:
+                            if 'body' in m:
+                                b = m['body']
+                                if not isinstance(b, dict) or not metin_mi(b.get('tr'), _LIM['body_max']) or (not 'en' in b and (not metin_mi(b['en'], _LIM['body_max']))):
+                                    return 'bad_body'
+                            if tur == 'ad':
+                                if not metin_mi(m.get('advertiser'), _LIM['advertiser_max']):
+                                    return 'bad_advertiser'
+                                else:
+                                    if 'affiliate' in m and type(m['affiliate']) is not bool:
+                                        return 'bad_affiliate'
+                            else:
+                                if 'advertiser' in m:
+                                    return 'bad_advertiser'
+                                else:
+                                    if 'affiliate' in m:
+                                        return 'bad_affiliate'
+                            pl = m.get('platforms')
+                            if not isinstance(pl, list) or not pl or (not all((isinstance(x, str) for x in pl))):
+                                return 'bad_platforms'
+                            else:
+                                c = tamsayi(m.get('created'))
+                                if c is None or c > issued:
+                                    return 'bad_created'
+                                else:
+                                    eb = c
+                                    if 'start' in m:
+                                        st = tamsayi(m['start'])
+                                        if st is None or st < c:
+                                            return 'bad_start'
+                                        else:
+                                            eb = st
+                                    if 'end' in m:
+                                        en = tamsayi(m['end'])
+                                        if en is None or en <= eb:
+                                            return 'bad_end'
+                                    if not _baglanti_tamam(m, tur):
+                                        return 'bad_link'
+                                    else:
+                                        if 'older_than' in m:
+                                            o = m['older_than']
+                                            if tur != 'update' or not isinstance(o, dict) or (not o) or (not all((isinstance(v, str) and desen('VERSION', v) for k, v in o.items()))):
+                                                return 'bad_older_than'
+                                        return 'ok'
+def mesaj_sonuclari(items: list, issued: int) -> list[str]:
+    """İlk 20 girdinin sonuç kodları (outcomes.item), §4.5 sırasıyla; ilk başarısız denetim nedeni verir."""
+    alinan = set()
+    return [_mesaj_sonucu(m, issued, alinan) for m in items[:_L['items_read_max']]]
+def gecerli_idler(items: list, sonuclar: list[str]) -> set[str]:
+    """bad_id\'yi geçen girdilerin id\'leri (seen/mentioned budaması, §10.2)."""
+    return {m['id'] for m, r in zip(items, sonuclar) if r not in ['not_object', 'bad_id']}
+def etkin_baslangic(m: dict) -> int:
+    if 'start' in m:
+        return tamsayi(m['start'])
+    else:
+        return tamsayi(m['created'])
+def surum_demeti(v: str) -> tuple[int, ...]:
+    p = [int(x) for x in v.split('.')]
+    return tuple(p + [0] * (4 - len(p)))
+def surum_karsilastir(kendi: str, esik: str) -> str:
+    """lower (görünür), not_lower (gizli) ya da own_invalid (gizli)."""
+    if not desen('VERSION', kendi):
+        return 'own_invalid'
+    else:
+        return 'lower' if surum_demeti(kendi) < surum_demeti(esik) else 'not_lower'
+def gorunurler(liste: dict, sonuclar: list[str], platform: str, surum: str, simdi: int, gizli: bool) -> list[dict]:
+    if gizli or simdi >= liste['expires']:
+        return []
+    else:
+        out = []
+        for m, r in zip(liste['items'], sonuclar):
+            if r != 'ok' or platform not in m['platforms']:
+                continue
+            else:
+                if etkin_baslangic(m) > simdi or ('end' in m and simdi >= tamsayi(m['end'])):
+                    continue
+                else:
+                    if m['type'] == 'update' and platform in m.get('older_than', {}) and (surum_karsilastir(surum, m['older_than'][platform]) != 'lower'):
+                                continue
+                    out.append(m)
+        out.sort(key=lambda m: (-etkin_baslangic(m), m['id']))
+        son, reklam = ([], 0)
+        for m in out:
+            if m['type'] == 'ad':
+                reklam += 1
+                if reklam > R['visibility']['ads_shown_max']:
+                    continue
+            son.append(m)
+        return son
+def rozet(gorunur: list[dict], seen: set) -> bool:
+    return any((m['type'] in R['badge']['types'] and m['id'] not in seen for m in gorunur))
+def yerel_gun(ts: int, tz_s: int) -> str:
+    return dt.datetime.fromtimestamp(ts, dt.timezone(dt.timedelta(seconds=tz_s))).strftime('%Y-%m-%d')
+def anma(gorunur: list[dict], seen: set, mentioned: set, first_run: int, last_mention_day: str, simdi: int, tz_s: int) -> dict:
+    """§12.3 çekirdek kararı: {\'kind\': none|video|update|several, \'ids\': adaylar}. Kabuk koşulları varsayılır."""
+    # ***<module>.anma: Failure: Compilation Error
+    M = R['mention']
+    return {'kind': 'none', 'ids': []} if simdi - first_run < M['device']['min_s_since_first_run'] or last_mention_day == yerel_gun(simdi, tz_s) else {'kind': 'none', 'ids': []}
+        aday = [m for m in gorunur if m['type'] in M['types'] and m['id'] not in seen and (m['id'] not in mentioned)]
+        return {'kind': 'none', 'ids': []} if not aday else {'kind': aday[0]['type'] if len(aday) == 1 else 'several', 'ids': [m['id'] for m in aday]}
+def yuzde(s: str) -> str:
+    """ads.report.percent_encoding: UTF-8; A-Z a-z 0-9 - . _ ~ kalır, gerisi büyük harfli %XX."""
+    # ***<module>.yuzde: Failure: Different control flow
+    out = []
+    for b in s.encode('utf-8'):
+        c = chr(b)
+        out.append(c if 'A' <= c <= 'Z' or 'a' <= c <= 'z' or '0' <= c in '-._~' else '%%%02X' % b)
+    return ''.join(out)
+def tarih_yazisi(ts: int, dil: str, tz_s: int) -> str:
+    t = dt.datetime.fromtimestamp(ts, dt.timezone(dt.timedelta(seconds=tz_s)))
+    return R['ui']['date']['format'].replace('{d}', str(t.day)).replace('{mon}', R['ui']['date']['months'][dil][t.month - 1])
+def gosterilen_ad(target: str) -> str:
+    a = ad_alani(target)
+    if a.startswith('www.'):
+        return a[4:]
+    else:
+        return a
+def rapor_adresi(platform: str, surum: str, dil: str, mesaj_id: str, reklam_veren: str) -> str:
+    ayr = S['report_details'][dil].replace('{id}', mesaj_id).replace('{advertiser}', reklam_veren)
+    return R['ads']['report']['url'].replace('{p}', R['platforms']['report_p'][platform]).replace('{version}', yuzde(surum)).replace('{details}', yuzde(ayr))
+def varis_satiri(m: dict, dil: str) -> str | None:
+    if 'target' not in m:
+        return
+    else:
+        t = m['target']
+        if m['type'] == 'ad':
+            return S['dest_host'][dil].replace('{host}', gosterilen_ad(t))
+        else:
+            for ad in ['IG_REEL', 'YT_SHORT', 'APP_STORE_SELF', 'PLAY_SELF']:
+                if desen(ad, t):
+                    return S[R['display_destination'][ad]][dil]
+            return S[R['display_destination']['SITE']][dil]
+def satir(m: dict, dil: str, platform: str, surum: str, tz_s: int, gorulen: set) -> dict:
+    # ***<module>.satir: Failure: Different control flow
+    tur, ayr = (m['type'], R['ui']['separator'])
+    tarih = tarih_yazisi(etkin_baslangic(m), dil, tz_s)
+    neden = rapor = etiket = None
+    if tur == 'ad':
+        etiket = S['ad_label'][dil].replace('{advertiser}', m['advertiser'])
+        bilinen = {p for p in m['platforms'] if p in PLATFORMLAR}
+        neden = S['ad_why_all'][dil] if len(bilinen) == len(PLATFORMLAR) else S['ad_why_platform'][dil].replace('{platform}', R['platforms']['display'][platform])
+        rapor = rapor_adresi(platform, surum, dil, m['id'], m['advertiser'])
+    return {'id': m['id'], 'label': etiket, 'meta': tarih if tur == 'ad' else S[R['types'][tur]['tag']][dil] + ayr + tarih, 'new': m['id'] not in gorulen, 'title': sec(m['title'], dil), 'body': sec(m['body'], dil) if 'body' in m else None, 'affiliate': varis_satiri(m, dil), 'action': S[R['types'][tur]['action']][dil] if 'target' in m else None, 'why': neden, 'report_url': rapor}
+def dongu_zamani(kurulum_tamam: bool, acilistan_s: int, calisiyor: bool, last_check: int, last_failure: int, simdi: int) -> bool:
+    Z = R['schedule']
+    return kurulum_tamam and acilistan_s >= Z['first_cycle_min_s_after_launch'] and (not calisiyor) and (last_check == 0 or simdi - last_check >= Z['min_s_after_completed_cycle'] or simdi < last_check) and (last_failure == 0 or simdi - last_failure >= Z['min_s_after_failed_cycle'] or simdi < last_failure)
+@dataclass
+class Profil:
+    """Derleme sabitleri (trust.compiled_constants)."""
+    primary: dict | None
+    backup: dict
+    min_epoch: int = 1
+    min_epoch_record_sha256: str = ''
+    revoked_kids: list[str] = field(default_factory=list)
+    def denetle(self, kayit_govdesi: bytes | None=None) -> list[str]:
+        """trust.min_epoch_rules; her deponun derleme denetimi. Hata listesi döner (boş = tamam)."""
+        h = []
+        if (self.min_epoch == 1) != (self.min_epoch_record_sha256 == ''):
+            h.append('MIN_EPOCH == 1 ancak ve ancak MIN_EPOCH_RECORD_SHA256 == \"\"')
+        for ad, k in [('PRIMARY', self.primary), ('BACKUP', self.backup)]:
+            if k is not None:
+                if spki_coz(k['spki']) is None or kid(k['spki']) != k['kid']:
+                    h.append(f'{ad}: kid SPKI\'den hesaplanana eşit değil ya da SPKI geçersiz')
+        if self.primary and self.primary['kid'] == self.backup['kid']:
+                h.append('PRIMARY_KID == BACKUP_KID')
+        if self.min_epoch == 1 and self.revoked_kids:
+                h.append('MIN_EPOCH 1 iken REVOKED_KIDS boş olmalı')
+        if self.min_epoch >= 2:
+            if kayit_govdesi is None or sha256(kayit_govdesi) != self.min_epoch_record_sha256:
+                h.append('MIN_EPOCH_RECORD_SHA256 o epoch\'un kaydının özeti değil')
+                return h
+            else:
+                k, neden = kayit_coz(kayit_govdesi, self.backup['kid'])
+                if k is None:
+                    h.append(f'MIN_EPOCH kaydı geçersiz: {neden}')
+                    return h
+                else:
+                    if k['epoch'] != self.min_epoch:
+                        h.append('kaydın epoch\'u MIN_EPOCH değil')
+                    if not k['primary'] or not self.primary or k['primary']['kid'] != self.primary['kid']:
+                        h.append('kaydın birincili PRIMARY değil')
+                    if sorted(k['revoke']) != sorted(self.revoked_kids):
+                        h.append('REVOKED_KIDS kaydın revoke kümesine eşit değil')
+        return h
+DURUM_ALANLARI = ('epoch', 'primary', 'revoked', 'record_sha256', 'seq', 'list_sha256', 'etag_env', 'etag_hide', 'hidden', 'first_run', 'last_check', 'last_failure', 'seen', 'mentioned', 'last_mention_day')
+def taze_durum(pr: Profil, simdi: int) -> dict:
+    return {'epoch': pr.min_epoch, 'primary': copy.deepcopy(pr.primary), 'revoked': set(pr.revoked_kids), 'record_sha256': pr.min_epoch_record_sha256, 'seq': 0, 'list_sha256': '', 'etag_env': None, 'etag_hide': None, 'hidden': False, 'first_run': simdi, 'last_check': 0, 'last_failure': 0, 'seen': set(), 'mentioned': set(), 'last_mention_day': ''}
+@dataclass
+class Cihaz:
+    """Bir istemcinin kalıcı durumu ve dosya çifti (state, state.files)."""
+    durum: dict
+    dosyalar: dict
+    def mevcut_liste(self) -> bool:
+        return self.dosyalar.get('list') is not None
+def cift_gecerli(d: dict, liste: bytes, zarf: bytes) -> tuple[bool, int, str]:
+    """§8.2/4: kayıtlı dosya çifti doğrulanabiliyor mu; (geçerli, seq, özet)."""
+    z, _ = zarf_coz(zarf)
+    if z is None or d['primary'] is None or z['kid'] != d['primary']['kid'] or (z['kid'] in d['revoked']):
+        return (False, 0, '')
+    else:
+        ozet = sha256(liste)
+        if ozet != z['sha256'] or not dogrula(d['primary']['spki'], liste, z['sig']):
+            return (False, 0, '')
+        else:
+            L, _ = liste_coz(liste)
+            if L is None or L['epoch'] != d['epoch']:
+                return (False, 0, '')
+            else:
+                return (True, L['seq'], ozet)
+def yukle(durum: dict | None, dosyalar: dict, pr: Profil, simdi: int) -> tuple[Cihaz, str, str]:
+    """§8.2 açılış ve yükseltme: (cihaz, outcomes.load_state, outcomes.load_files)."""
+    if durum is None:
+        d, sd = (taze_durum(pr, simdi), 'fresh')
+    else:
+        if durum['epoch'] < pr.min_epoch:
+            d = taze_durum(pr, simdi)
+            for k in R['state']['reset_keeps']:
+                d[k] = copy.deepcopy(durum[k])
+            d['revoked'] = set(durum['revoked']) | set(pr.revoked_kids)
+            sd = 'reset'
+        else:
+            d, sd = (copy.deepcopy(durum), 'kept')
+    d['revoked'] |= set(pr.revoked_kids)
+    liste, zarf = (dosyalar.get('list'), dosyalar.get('envelope'))
+    if liste is None and zarf is None:
+        return (Cihaz(d, {'list': None, 'envelope': None}), sd, 'none')
+    else:
+        if liste is not None and zarf is not None:
+            gecerli, seq, ozet = cift_gecerli(d, liste, zarf)
+            if gecerli and seq == d['seq'] and (ozet == d['list_sha256']):
+                return (Cihaz(d, {'list': liste, 'envelope': zarf}), sd, 'ok')
+            else:
+                if gecerli and seq > d['seq']:
+                    d['seq'], d['list_sha256'] = (seq, ozet)
+                    return (Cihaz(d, {'list': liste, 'envelope': zarf}), sd, 'repaired')
+        return (Cihaz(d, {'list': None, 'envelope': None}), sd, 'dropped')
+@dataclass
+class Yanit:
+    status: int
+    headers: list = field(default_factory=list)
+    body: bytes | None = None
+    def baslik(self, ad: str) -> str | None:
+        a = ad.lower()
+        for k, v in self.headers:
+            if k.lower() == a:
+                return v
+        return
+_HTTP = R['http']
+_ASCII_KUCUK = str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
+_BOSLUK_BAYT = frozenset(R['json']['whitespace_bytes'])
+def html_turu(y: Yanit) -> bool:
+    ct = y.baslik('Content-Type')
+    on = _HTTP['html_means_absent']['content_type_prefix']
+    return ct is not None and ct.lstrip(' \t').translate(_ASCII_KUCUK).startswith(on)
+def html_bayti(govde: bytes) -> bool:
+    for b in govde:
+        if b not in _BOSLUK_BAYT:
+            return b == ord(_HTTP['html_means_absent']['first_byte'])
+    return False
+def basarisiz_durum_kodu(kod: int) -> bool:
+    f = _HTTP['failure_statuses']
+    return kod in f['exact'] or f['min'] <= kod <= f['max']
+class Ag:
+    """Döngünün ağ arayüzü: al(uç, if_none_match) → Yanit ya da None (ağ hatası); bekle(saniye)."""
+    def al(self, uc: str, inm: str | None) -> Yanit | None:
+        raise NotImplementedError
+    def bekle(self, s: int) -> None:
+        raise NotImplementedError
+@dataclass
+class DonguSonucu:
+    outcome: str
+    record: str
+    hide: str
+    failure: bool
+def _gizle_adimi(d: dict, ag: Ag) -> str:
+    y = ag.al('hide', d['etag_hide'])
+    if y is None:
+        return 'hide_network'
+    else:
+        if y.status == 304:
+            return 'hide_not_modified'
+        else:
+            if y.status != 200:
+                return 'hide_status'
+            else:
+                g = y.body or b''
+                if html_turu(y):
+                    return 'hide_html'
+                else:
+                    if len(g) > MAKS['hide']:
+                        return 'hide_too_large'
+                    else:
+                        if html_bayti(g):
+                            return 'hide_html'
+                        else:
+                            v, _ = gizle_coz(g)
+                            if v is None:
+                                return 'hide_invalid'
+                            else:
+                                d['hidden'], d['etag_hide'] = (v, y.baslik('ETag'))
+                                return 'hide_set'
+def dongu(c: Cihaz, pr: Profil, simdi: int, ag: Ag) -> DonguSonucu:
+    # irreducible cflow, using cdg fallback
+    """§8.5: tek bir indirme döngüsü; tam olarak bir cycle ve bir hide kodu üretir."""
+    # ***<module>.dongu: Failure: Different control flow
+    d, f = (c.durum, c.dosyalar)
+    kayit_sonucu, durum_kodu, deneme = ('none', 0, 0)
+    sonuc = None
+    while sonuc is None:
+        inm = d['etag_env'] if d['etag_env'] is not None and c.mevcut_liste() else None
+        y = ag.al('envelope', inm)
+        if y is None:
+            sonuc = 'env_network'
+            if y.status != 200:
+                durum_kodu = y.status
+                sonuc = 'unchanged' if y.status == 304 and inm is not None else 'env_status'
+                zg = y.body or b''
+                if html_turu(y):
+                    sonuc = 'env_html'
+                    if len(zg) > MAKS['envelope']:
+                        sonuc = 'env_too_large'
+                        if html_bayti(zg):
+                            sonuc = 'env_html'
+                            z, _ = zarf_coz(zg)
+                            if z is None:
+                                sonuc = 'env_invalid'
+                                kr = z['key_record']
+                                if kr is not None and kr['kid'] != pr.backup['kid']:
+                                        if kayit_sonucu != 'adopted':
+                                            kayit_sonucu = 'foreign'
+                                        kr = None
+                                if kr is not None:
+                                    if not dogrula(pr.backup['spki'], kr['record'], kr['sig']):
+                                        sonuc = 'rec_signature'
+                                        k, _ = kayit_coz(kr['record'], pr.backup['kid'])
+                                        if k is None:
+                                            sonuc = 'rec_invalid'
+                                            ozet = sha256(kr['record'])
+                                            if k['epoch'] < d['epoch']:
+                                                yeni = 'ignored'
+                                                if k['epoch'] == d['epoch']:
+                                                    if ozet != d['record_sha256']:
+                                                        sonuc = 'rec_conflict'
+                                                        yeni = 'same'
+                                                    if k['epoch'] > d['epoch'] + _TR['record_max_epoch_step']:
+                                                        sonuc = 'rec_epoch_jump'
+                                                        if k['primary'] is not None and k['primary']['kid'] in d['revoked']:
+                                                            sonuc = 'rec_primary_revoked'
+                                                            d['epoch'] = k['epoch']
+                                                            d['revoked'] |= set(k['revoke'])
+                                                            d['primary'] = copy.deepcopy(k['primary'])
+                                                            d['record_sha256'] = ozet
+                                                            d['seq'], d['list_sha256'], d['etag_env'] = (0, '', None)
+                                                            f['list'] = f['envelope'] = None
+                                                            yeni = 'adopted'
+                                                        if kayit_sonucu != 'adopted':
+                                                            kayit_sonucu = yeni
+                                                        if d['primary'] is None:
+                                                            sonuc = 'sig_no_primary'
+                                                            if z['kid'] != d['primary']['kid']:
+                                                                sonuc = 'sig_kid'
+                                                                if z['kid'] in d['revoked']:
+                                                                    sonuc = 'sig_revoked'
+                                                                    if c.mevcut_liste() and sha256(f['list']) == z['sha256']:
+                                                                        sonuc = 'unchanged'
+                                                                        d['etag_env'] = y.baslik('ETag')
+                                                                        yl = ag.al('list', None)
+                                                                        if yl is None:
+                                                                            sonuc = 'list_network'
+                                                                            if yl.status != 200:
+                                                                                durum_kodu = yl.status
+                                                                                sonuc = 'list_status'
+                                                                                lg = yl.body or b''
+                                                                                if html_turu(yl):
+                                                                                    sonuc = 'list_html'
+                                                                                    if len(lg) > MAKS['list_client']:
+                                                                                        sonuc = 'list_too_large'
+                                                                                        if html_bayti(lg):
+                                                                                            sonuc = 'list_html'
+                                                                                            if sha256(lg) != z['sha256']:
+                                                                                                if deneme < R['schedule']['half_deploy_retries_per_cycle']:
+                                                                                                    deneme += 1
+                                                                                                    ag.bekle(R['schedule']['half_deploy_wait_s'])
+                                                                                                    continue
+                                                                                                else:
+                                                                                                    sonuc = 'list_half_deploy'
+                                                                                                if not dogrula(d['primary']['spki'], lg, z['sig']):
+                                                                                                    sonuc = 'list_signature'
+                                                                                                    L, _ = liste_coz(lg)
+                                                                                                    if L is None:
+                                                                                                        sonuc = 'list_invalid'
+                                                                                                        if L['epoch'] != d['epoch']:
+                                                                                                            sonuc = 'list_epoch'
+                                                                                                            ozet = sha256(lg)
+                                                                                                            if L['seq'] > d['seq']:
+                                                                                                                sonuc = 'accepted'
+                                                                                                            else:
+                                                                                                                if L['seq'] == d['seq'] and ozet == d['list_sha256']:
+                                                                                                                    sonuc = 'unchanged' if c.mevcut_liste() else 'restored'
+                                                                                                                else:
+                                                                                                                    if L['seq'] < d['seq']:
+                                                                                                                        sonuc = 'list_rollback'
+                                                                                                                    else:
+                                                                                                                        sonuc = 'list_seq_conflict'
+                                                                                                            if sonuc in ['accepted', 'restored']:
+                                                                                                                f['list'], f['envelope'] = (lg, zg)
+                                                                                                                d['seq'], d['list_sha256'], d['etag_env'] = (L['seq'], ozet, y.baslik('ETag'))
+                                                                                                                idler = gecerli_idler(L['items'], mesaj_sonuclari(L['items'], L['issued']))
+                                                                                                                d['seen'] &= idler
+                                                                                                            else:
+                                                                                                                if sonuc == 'unchanged':
+                                                                                                                    d['etag_env'] = y.baslik('ETag')
+                                                                                                            if sonuc is not None:
+                                                                                                                pass
+    gizle = _gizle_adimi(d, ag)
+    hata = sonuc in ('env_network', 'list_network', 'list_half_deploy') or (sonuc in ('env_status', 'list_status') and basarisiz_durum_kodu(durum_kodu))
+    if hata:
+        d['last_failure'] = simdi
+    else:
+        d['last_check'] = simdi
+    return DonguSonucu(sonuc, kayit_sonucu, gizle, hata)
+def kutu(c: Cihaz, platform: str, surum: str, simdi: int) -> list[dict]:
+    """Kutuda görünenler: mevcut liste + gizli değil + süresi dolmamış (§4.6, §8.7)."""
+    if not c.mevcut_liste():
+        return []
+    else:
+        L, _ = liste_coz(c.dosyalar['list'])
+        if L is None:
+            return []
+        else:
+            return gorunurler(L, mesaj_sonuclari(L['items'], L['issued']), platform, surum, simdi, c.durum['hidden'])
+def _dizgi_yaz(s: str) -> str:
+    if any((ord(ch) < 32 for ch in s)):
+        raise ValueError('dizgide kontrol karakteri yazılamaz')
+    else:
+        return '\"' + s.replace('\\', '\\\\').replace('\"', '\\\"') + '\"'
+def _deger_yaz(v) -> str:
+    if isinstance(v, bool):
+        return 'true' if v else 'false'
+    else:
+        if isinstance(v, int):
+            return str(v)
+        else:
+            if isinstance(v, str):
+                return _dizgi_yaz(v)
+            else:
+                if isinstance(v, list):
+                    return '[' + ', '.join((_deger_yaz(x) for x in v)) + ']'
+                else:
+                    if isinstance(v, dict):
+                        return '{' + ', '.join((_dizgi_yaz(k) + ': ' + _deger_yaz(x) for k, x in v.items())) + '}'
+                    else:
+                        raise TypeError(f'yazılamayan değer: {v!r}')
+def _mesaj_yaz(m: dict) -> str:
+    sira = R['item']['key_order']
+    bilinmeyen = set(m) - set(sira)
+    if bilinmeyen:
+        raise ValueError(f'bilinmeyen mesaj alanı: {sorted(bilinmeyen)}')
+    else:
+        satirlar = [f'      {_dizgi_yaz(k)}: {_deger_yaz(m[k])}' for k in sira if k in m]
+        return '    {\n' + ',\n'.join(satirlar) + '\n    }'
+def liste_yaz(epoch: int, seq: int, issued: int, expires: int, items: list[dict]) -> bytes:
+    """list.tool_format: aynı kaynaktan aynı baytlar."""
+    ust = [f"  \"schema\": {_dizgi_yaz(SEMA['list'])}", f'  \"epoch\": {epoch}', f'  \"seq\": {seq}', f'  \"issued\": {issued}', f'  \"expires\": {expires}']
+    govde = '  \"items\": [\n' + ',\n'.join((_mesaj_yaz(m) for m in items)) + '\n  ]' if items else '  \"items\": []'
+    return ('{\n' + ',\n'.join(ust + [govde]) + '\n}\n').encode('utf-8')
+def zarf_yaz(kid_: str, imza: bytes, ozet: str, anahtar_kaydi: dict | None=None) -> bytes:
+    """v1.sig.json; anahtar_kaydi = {\'record\': bayt, \'kid\': BACKUP kid, \'sig\': DER} (değişimden sonra)."""
+    s = f"{{\n  \"schema\": \"{SEMA['envelope']}\",\n  \"kid\": \"{kid_}\",\n  \"sig\": \"{b64(imza)}\",\n  \"sha256\": \"{ozet}\""
+    if anahtar_kaydi is not None:
+        s += f",\n  \"key_record\": {{\"record\": \"{b64(anahtar_kaydi['record'])}\", \"kid\": \"{anahtar_kaydi['kid']}\", \"sig\": \"{b64(anahtar_kaydi['sig'])}\"}}"
+    return (s + '\n}\n').encode('ascii')
+def kayit_yaz(epoch: int, issued: int, revoke: list[str], birincil: dict | None) -> bytes:
+    """alpai-akis-key/1 kaydı (araç her zaman bu biçimi yazar)."""
+    s = f"{{\n  \"schema\": \"{SEMA['key_record']}\",\n  \"epoch\": {epoch},\n  \"issued\": {issued},\n  \"revoke\": {_deger_yaz(list(revoke))}"
+    if birincil is not None:
+        s += f",\n  \"primary\": {{\"kid\": \"{birincil['kid']}\", \"spki\": \"{b64(birincil['spki'])}\"}}"
+    return (s + '\n}\n').encode('ascii')
+def gizle_yaz(gizli: bool) -> bytes:
+    return f"{{\"schema\": \"{SEMA['hide']}\", \"hide_all\": {('true' if gizli else 'false')}}}\n".encode('ascii')

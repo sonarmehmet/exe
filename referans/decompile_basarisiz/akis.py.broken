@@ -1,0 +1,263 @@
+# Decompiled with PyLingual (https://pylingual.io)
+# Internal filename: 'jarvis\\akis.py'
+# Bytecode version: 3.12.0rc2 (3531)
+# Source timestamp: 1970-01-01 00:00:00 UTC (0)
+
+"""MESAJ kutusu: unlualp.com/akis/\'deki imzalı mesaj listesi (Yayın/araclar/AKIS-SEMA.md §8–§11).\n\nHerkese aynı, Alp\'in Secure Enclave anahtarıyla imzalanmış küçük bir liste: videolar, güncelleme haberleri ve\n\"REKLAM\" etiketli reklamlar. Kararların hepsi akis_cekirdek\'te (telefonlarla aynı vektörleri geçen kopya); burada\nyalnız ağ, saat ve depolama var.\n\n- İndirme yalnız ilk açılış (kurulum) bittikten sonra; açılıştan ≥ 8 sn sonra, başarılı döngüden 6 sa, başarısızdan\n  15 dk sonra yeniden (§8.3). İstekte sürüm, dil, platform, çerez yok (§8.4); yönlendirme izlenmez.\n- Durum ve dosyalar paths.DATA_DIR/akis/\'te (§8.1); önce dosyalar, en son durum yazılır (§8.6).\n- HUD yalnız mesajın id\'sini gönderir; bağlantı burada, doğrulanmış listeden bulunup varsayılan tarayıcıda açılır\n  (§5.4). Genel \"open\" köprüsü liste adreslerini taşımaz.\n- Deneme akışı (yalnız kaynaktan çalışırken, JARVIS_AKIS_URL=deneme): TEST anahtarları, akis-deneme/ ad alanı (§8.8).\n  akis_test_keys PyInstaller derlemesine girmez (scripts/build_mac.py, scripts/build_win.py).\n"""
+from __future__ import annotations
+import base64
+import copy
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from pathlib import Path
+from typing import Callable
+from . import VERSION, paths
+from . import akis_cekirdek as c
+from .log import log
+PLATFORM = 'windows' if paths.IS_WIN else 'mac'
+DIL = 'tr'
+DONGU_SIKLIGI = 30
+_UC_SINIRI = {'list': 'list_client', 'envelope': 'envelope', 'hide': 'hide'}
+_BASLIKLAR = {'User-Agent': 'ALPAI-akis/1', 'Accept': 'application/json', 'Accept-Language': '*'}
+def _deneme_adresi() -> str:
+    """JARVIS_AKIS_URL (yalnız kaynaktan çalışırken): \"deneme\" → unlualp.com/akis/deneme/; yerel bir adres\n    (http://127.0.0.1:…/) → yerel deneme sunucusu (tests/test_akis.py). İkisi de TEST anahtarlarıyla."""
+    if paths.FROZEN:
+        return ''
+    else:
+        v = os.environ.get('JARVIS_AKIS_URL', '').strip()
+        if v.lower() == 'deneme':
+            return c.R['endpoints']['debug_base']
+        else:
+            if v.startswith(('http://127.0.0.1:', 'http://localhost:')):
+                if v.endswith('/'):
+                    return v
+                else:
+                    return v + '/'
+            else:
+                return ''
+def _deneme() -> bool:
+    return bool(_deneme_adresi())
+def _uclar(deneme: bool) -> dict[str, str]:
+    e = c.R['endpoints']
+    if deneme:
+        base = _deneme_adresi()
+        return {'list': base + 'v1.json', 'envelope': base + 'v1.sig.json', 'hide': base + 'gizle.json'}
+    else:
+        return {'list': e['list'], 'envelope': e['envelope'], 'hide': e['hide']}
+def _profil(deneme: bool) -> c.Profil:
+    if deneme:
+        from . import akis_test_keys as k
+    else:
+        from . import akis_keys as k
+    return c.Profil(primary={'kid': k.PRIMARY_KID, 'spki': base64.b64decode(k.PRIMARY_SPKI)}, backup={'kid': k.BACKUP_KID, 'spki': base64.b64decode(k.BACKUP_SPKI)}, min_epoch=int(k.MIN_EPOCH), min_epoch_record_sha256=getattr(k, 'MIN_EPOCH_RECORD_SHA256', ''), revoked_kids=list(k.REVOKED_KIDS))
+class _YonlendirmeYok(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return
+class _Ag(c.Ag):
+    """Yalnız GET; çerez, önbellek, vekil sunucu ve yönlendirme yok; gövde sınırı + 1 bayttan fazlası okunmaz."""
+    def __init__(self, uclar: dict[str, str]) -> None:
+        self._uclar = uclar
+        self._acici = urllib.request.build_opener(urllib.request.ProxyHandler({}), _YonlendirmeYok())
+    def al(self, uc: str, inm: str | None) -> c.Yanit | None:
+        # irreducible cflow, using cdg fallback
+        # ***<module>._Ag.al: Failure: Compilation Error
+        istek = urllib.request.Request(self._uclar[uc], headers=dict(_BASLIKLAR), method='GET')
+        if inm is not None:
+            istek.add_header('If-None-Match', inm)
+        sinir = c.MAKS[_UC_SINIRI[uc]] + 1
+        with self._acici.open(istek, timeout=20) as y:
+            return c.Yanit(y.status, list(y.headers.items()), y.read(sinir))
+                    except urllib.error.HTTPError as e:
+                            return c.Yanit(e.code, list((e.headers or {}).items()), b'')
+                                pass
+                        except Exception:
+                                return
+    def bekle(self, s: int) -> None:
+        time.sleep(s)
+def _yaz(yol: Path, veri: bytes) -> None:
+    gecici = yol.with_name(yol.name + '.tmp')
+    gecici.write_bytes(veri)
+    os.replace(gecici, yol)
+def _durum_json(d: dict) -> dict:
+    o = {}
+    for k in c.DURUM_ALANLARI:
+        v = d[k]
+        if isinstance(v, set):
+            v = sorted(v)
+        else:
+            if k == 'primary' and v is not None:
+                    v = {'kid': v['kid'], 'spki': base64.b64encode(bytes(v['spki'])).decode('ascii')}
+        o[k] = v
+    return o
+def _durum_coz(o: dict) -> dict | None:
+    try:
+        d = {k: o[k] for k in c.DURUM_ALANLARI}
+        for k in ['revoked', 'seen', 'mentioned']:
+            d[k] = {str(x) for x in d[k]}
+        if d['primary'] is not None:
+            d['primary'] = {'kid': str(d['primary']['kid']), 'spki': base64.b64decode(d['primary']['spki'])}
+        for k in ['epoch', 'seq', 'first_run', 'last_check', 'last_failure']:
+            d[k] = int(d[k])
+        d['hidden'] = bool(d['hidden'])
+        return d
+    except Exception:
+        return None
+class Mesajlar:
+    """Bir MESAJ istemcisi: açılışta yüklenir, arka planda döngü çalıştırır, HUD\'a satır ve rozet verir."""
+    def __init__(self, degisti: Callable[[], None] | None=None) -> None:
+        self._deneme = _deneme()
+        self._dizin = paths.DATA_DIR / ('akis-deneme' if self._deneme else 'akis')
+        self._pr = _profil(self._deneme)
+        self._ag = _Ag(_uclar(self._deneme))
+        self._kilit = threading.RLock()
+        self._calisiyor = False
+        self._acilis = time.monotonic()
+        self._degisti = degisti or (lambda: None)
+        self._acik_gorulen = None
+        self._gosterilen = set()
+        self.cihaz = self._yukle()
+    def _yukle(self) -> c.Cihaz:
+        durum, dosyalar = (None, {'list': None, 'envelope': None})
+        try:
+            self._dizin.mkdir(parents=True, exist_ok=True)
+            yol = self._dizin / 'state.json'
+            if yol.exists():
+                durum = _durum_coz(json.loads(yol.read_text(encoding='utf-8')))
+            for ad, dosya in [('list', 'list.json'), ('envelope', 'envelope.json')]:
+                p = self._dizin / dosya
+                if p.exists():
+                    dosyalar[ad] = p.read_bytes()
+        except Exception as e:
+            log('mesaj: durum okunamadı:', e)
+        cihaz, sd, sf = c.yukle(durum, dosyalar, self._pr, int(time.time()))
+        if sd != 'kept' or sf not in ['ok', 'none']:
+            log(f'mesaj: açılış {sd}/{sf}' + (' (deneme akışı)' if self._deneme else ''))
+        self._kaydet(cihaz)
+        return cihaz
+    def _kaydet(self, cihaz: c.Cihaz | None=None) -> None:
+        cihaz = cihaz or self.cihaz
+        try:
+            self._dizin.mkdir(parents=True, exist_ok=True)
+            for ad, dosya in [('list', 'list.json'), ('envelope', 'envelope.json')]:
+                p, v = (self._dizin / dosya, cihaz.dosyalar.get(ad))
+                if v is None:
+                    p.unlink(missing_ok=True)
+                else:
+                    if not p.exists() or p.read_bytes() != v:
+                        _yaz(p, v)
+            _yaz(self._dizin / 'state.json', json.dumps(_durum_json(cihaz.durum), ensure_ascii=False, sort_keys=True).encode('utf-8'))
+        except Exception as e:
+            log('mesaj: durum yazılamadı:', e)
+            return
+    def zamani_mi(self, kurulum_tamam: bool) -> bool:
+        with self._kilit:
+            d = self.cihaz.durum
+            return c.dongu_zamani(kurulum_tamam, int(time.monotonic() - self._acilis), self._calisiyor, d['last_check'], d['last_failure'], int(time.time()))
+    def dene(self, kurulum_tamam: bool) -> bool:
+        """Zamanı geldiyse arka planda bir döngü başlatır; başlattıysa True."""
+        with self._kilit:
+            if not self.zamani_mi(kurulum_tamam):
+                return False
+            else:
+                self._calisiyor = True
+        threading.Thread(target=self._dongu, daemon=True, name='mesaj').start()
+        return True
+    def _dongu(self) -> None:
+        try:
+            with self._kilit:
+                calisan = c.Cihaz(copy.deepcopy(self.cihaz.durum), dict(self.cihaz.dosyalar))
+            sonuc = c.dongu(calisan, self._pr, int(time.time()), self._ag)
+            with self._kilit:
+                calisan.durum['seen'] |= self.cihaz.durum['seen'] & self._gecerli_idler(calisan)
+                self.cihaz = calisan
+                self._kaydet()
+            log(f'mesaj: {sonuc.outcome} · kayıt {sonuc.record} · gizle {sonuc.hide}')
+        except Exception as e:
+            log('mesaj: döngü hatası:', e)
+        finally:
+            with self._kilit:
+                self._calisiyor = False
+            self._degisti()
+    @staticmethod
+    def _gecerli_idler(cihaz: c.Cihaz) -> set[str]:
+        if not cihaz.mevcut_liste():
+            return set()
+        else:
+            L, _ = c.liste_coz(cihaz.dosyalar['list'])
+            if L is None:
+                return set()
+            else:
+                return c.gecerli_idler(L['items'], c.mesaj_sonuclari(L['items'], L['issued']))
+    def gorunurler(self) -> list[dict]:
+        with self._kilit:
+            return c.kutu(self.cihaz, PLATFORM, VERSION, int(time.time()))
+    def rozet(self, kurulum_tamam: bool) -> bool:
+        if not kurulum_tamam:
+            return False
+        else:
+            with self._kilit:
+                return c.rozet(self.gorunurler(), set(self.cihaz.durum['seen']))
+    def gorunum(self, yeniden: bool=False) -> dict:
+        """Kutunun içeriği. İlk açılışta o anki seen saklanır; kutu açıkken yeniden çizimde (yeni liste) aynı kalır."""
+        S = c.S
+        with self._kilit:
+            if not yeniden or self._acik_gorulen is None:
+                self._acik_gorulen = set(self.cihaz.durum['seen'])
+                self._gosterilen = set()
+            satirlar = []
+            for m in self.gorunurler():
+                tz = time.localtime(c.etkin_baslangic(m)).tm_gmtoff
+                s = c.satir(m, DIL, PLATFORM, VERSION, int(tz), self._acik_gorulen)
+                s['type'] = m['type']
+                s['tile'] = self._kutucuk(m)
+                satirlar.append(s)
+                self._gosterilen.add(m['id'])
+        return {'title': S['box_title'][DIL], 'close': S['box_close'][DIL], 'lead': S['box_lead'][DIL], 'empty': S['empty'][DIL], 'new': S['new_badge'][DIL], 'why': S['ad_why'][DIL], 'report': S['ad_report'][DIL], 'failed': S['open_failed'][DIL], 'rows': satirlar}
+    @staticmethod
+    def _kutucuk(m: dict) -> str:
+        t = m.get('target', '')
+        if m['type'] == 'ad':
+            return 'ad'
+        else:
+            if m['type'] == 'video':
+                return 'ig' if c.desen('IG_REEL', t) else 'yt' if c.desen('YT_SHORT', t) else 'video'
+            else:
+                return 'down' if t else 'note'
+    def kapandi(self) -> None:
+        """Kutunun gösterdiği her id seen\'e girer (§10.2); hiç gösterilmemiş id girmez."""
+        with self._kilit:
+            if self._gosterilen:
+                self.cihaz.durum['seen'] |= self._gosterilen & self._gecerli_idler(self.cihaz)
+                self._kaydet()
+            self._acik_gorulen, self._gosterilen = (None, set())
+    def _bul(self, mesaj_id: str) -> dict | None:
+        for m in self.gorunurler():
+            if m['id'] == mesaj_id:
+                return m
+        return
+    def ac(self, mesaj_id: str) -> bool:
+        """AÇ / İZLE: bağlantı yalnız doğrulanmış, şu an görünür mesajdan alınır (§5.4)."""
+        m = self._bul(str(mesaj_id))
+        hedef = m.get('target', '') if m else ''
+        if not hedef.startswith('https://'):
+            return False
+        else:
+            try:
+                return bool(webbrowser.open(hedef))
+            except Exception:
+                return False
+    def bildir(self, mesaj_id: str) -> bool:
+        """Reklamı bildir: Sorun Bildir formu, mesajın kimliğiyle (§11)."""
+        m = self._bul(str(mesaj_id))
+        if not m or m['type'] != 'ad':
+            return False
+        else:
+            try:
+                return bool(webbrowser.open(c.rapor_adresi(PLATFORM, VERSION, DIL, m['id'], m['advertiser'])))
+            except Exception:
+                return False

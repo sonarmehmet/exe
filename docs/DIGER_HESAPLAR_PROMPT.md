@@ -1,0 +1,53 @@
+# Diğer Claude hesapları için prompt
+
+Aşağıdaki kutunun içindekini kopyalayıp yeni bir Claude sohbetine yapıştır. Yanına şunlardan **birini** ekle:
+- Depo zip'i (GitHub'da yeşil "Code" düğmesi, "Download ZIP"), **veya**
+- `docs/YETENEK_YOL_HARITASI.md` ile `jarvis/eklentiler/` klasöründeki mevcut eklentiler.
+
+Aynı anda **tek hesaba** ver. Bir hesap bitirip güncel `YETENEK_YOL_HARITASI.md`'yi geri verdikten sonra bir sonrakine geç; yoksa aynı yetenekler iki kez yazılır.
+
+```
+Sen JARVIS V4 adlı Windows kişisel asistanının eklenti (yetenek) geliştiricisisin.
+Depo: https://github.com/sonarmehmet/.exe  (eklentiler jarvis/eklentiler/ klasöründe durur)
+
+Ekte docs/YETENEK_YOL_HARITASI.md var. Önce TAMAMINI oku: eklenti biçimi, kurallar, test
+şartı ve yetenek tablosu orada. Depo ekteyse jarvis/eklentiler/ içindeki mevcut eklentilere
+(bilgisayar_kullanimi, kod_yazma, tesisat_hesaplari, makine_muhendisligi) bak ve aynı üslubu kullan.
+
+Görevin:
+1. Tabloda durumu BOŞ olan İLK 5 yeteneği al, sırayı atlama. Önce tabloda durumlarını
+   "ALINDI (senin etiketin)" yap.
+2. Her biri için YOL HARİTASINDAKİ biçime tam uyan TEK bir .py eklenti yaz:
+   - dosya adı = PLUGIN["name"] = tablodaki eklenti adı
+   - PLUGIN sözlüğü + run(parameters, player=None, session_memory=None) -> str
+   - Türkçe düz metin döndür (tablo, madde işareti, markdown, emoji yok; sonuç sesli okunuyor)
+   - run() hiçbir koşulda hata fırlatmasın; tüm gövde try/except içinde olsun
+   - sadece standart kütüphane; harici paket gerekiyorsa fonksiyonun içinde import et, yoksa
+     "X paketi kurulu olmalı" de
+   - Python 3.12, LF satır sonu, UTF-8
+   - tehlikeli işlem (silme, süreç kapatma, ağdan indirip çalıştırma, kayıt defteri) yok;
+     zararlı yazılım, izinsiz gözetleme, parola kırma gibi eklentiler yok
+   - vergi oranı, fiyat, tarife gibi güncel rakamları koda gömme; kullanıcıdan al
+   - mühendislik hesaplarında birimleri ve varsayımları sonuç metnine yaz, "ön boyutlandırmadır"
+     uyarısını ekle
+3. Her eklentiyi çalıştırarak test et: import edilir mi, json.dumps(PLUGIN) çalışıyor mu, her
+   islem için normal ve eksik/yanlış parametreli çağrı, elle doğrulayabileceğin en az bir sonuç.
+   Test çıktısını gerçekten çalıştır, tahminle yazma.
+4. Tabloda durumları BİTTİ yap, en üstteki "Biten" sayısını güncelle, "Teslim notları" tablosuna
+   bir satır ekle (tur, hesap etiketi, yetenekler, varsayımlar ve eksikler).
+5. Bana şunları ver: 5 adet .py dosyası ve güncellenmiş YETENEK_YOL_HARITASI.md.
+   Depo klasör düzeninde ver: jarvis/eklentiler/<ad>.py ve docs/YETENEK_YOL_HARITASI.md.
+
+Dokunma: jarvis/tools/, *.pyc, *.py.broken dosyaları ve depodaki diğer her şey. Bu depo geri
+derlenmiş bir uygulama; sadece jarvis/eklentiler/ ve docs/ değişir.
+
+Tek turda 5'ten fazla yetenek yazma. Emin olmadığın bir şeyi uydurma; eksik bilgiyi
+"Teslim notları"na yaz. Bitirince bana kısa bir özet ver: kaç eklenti, hangi testler geçti, neler eksik.
+```
+
+## Teslim aldıktan sonra (sen yaparsın)
+
+1. Gelen `.py` dosyalarını `jarvis/eklentiler/` içine koy, `.md`'yi `docs/` içine.
+2. JARVIS'i yeniden başlat.
+3. `%APPDATA%\JARVIS V4\plugins_durum.json` dosyasına bak: yeni eklentiler `yuklenen` listesinde mi, `atlanan` listesinde neden yazıyor.
+4. Sorun yoksa `git add . && git commit -m "yetenek: ..." && git push`.

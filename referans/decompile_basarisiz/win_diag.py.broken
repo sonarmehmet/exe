@@ -1,0 +1,82 @@
+# Decompiled with PyLingual (https://pylingual.io)
+# Internal filename: 'jarvis\\win_diag.py'
+# Bytecode version: 3.12.0rc2 (3531)
+# Source timestamp: 1970-01-01 00:00:00 UTC (0)
+
+"""Windows teşhis günlüğü: açılışta bir kez, ses sorunlarını uzaktan anlamak için (9 Ekim 2026 takipçi raporu).\n\nTakipçinin bilgisayarında mikrofon üç aygıtla da çalışmadı ama günlükte aygıtın adı bile yoktu. Artık açılışta\njarvis.log\'a bir satır: Windows sürümü ve mimarisi, PortAudio sürümü, varsayılan ses aygıtlarının adları (konsol ve\ngörüşme rolleri), mikrofon izni, yankı engelleme ayarı, seçili mikrofon ve kurulu antivirüs (Güvenlik Merkezi\'nden,\nsalt okunur). Kişisel bilgi yok: aygıt ve ürün adları.\n\nYalnızca Windows\'ta, ayrı bir iş parçacığında çağrılır (app.App._begin).\n"""
+from __future__ import annotations
+import os
+import platform
+import subprocess
+from . import settings
+from .log import log
+_CREATE_NO_WINDOW = 134217728
+def antivirus() -> list[str]:
+    """Güvenlik Merkezi\'ne kayıtlı antivirüs ürünleri (Windows Server\'da yok: boş liste)."""
+    try:
+        done = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | ForEach-Object { $_.displayName }'], capture_output=True, timeout=10, creationflags=_CREATE_NO_WINDOW)
+        text = done.stdout.decode('utf-8', errors='replace') if done.stdout else ''
+        return [line.strip() for line in text.splitlines() if line.strip()]
+    except (OSError, subprocess.SubprocessError):
+        return []
+def lines() -> list[str]:
+    """TEŞHİSİ KOPYALA için Windows ve ses aygıtı satırları (jarvis/diagnostics.py)."""
+    # ***<module>.lines: Failure: Compilation Error
+    from .audio import devices
+    from .audio import win_aec
+    from . import win_permissions
+    edition = getattr(platform, 'win32_edition', lambda: '')() or '?'
+    arch = os.environ.get('PROCESSOR_ARCHITECTURE', platform.machine())
+    try:
+        pa = devices.sd.get_portaudio_version()[1]
+    except Exception:
+        pa = '?'
+    names = win_aec.describe()
+    mics = win_aec.endpoints(win_aec._CAPTURE)
+    chosen = devices.selected_mic()
+    chosen_name = next((m['name'] for m in mics if m['id'] == chosen), '(çıkarılmış)') if chosen else 'varsayılan'
+    av = antivirus()
+    return [f"Windows {platform.release()} ({platform.version()}, {edition}, {arch}) · {pa}", f"Varsayılan mikrofon: “{names.get('mic') or '?'}” (görüşme: “{names.get('mic_comm') or '?'}", f"Seçili mikrofon: {names.get('mic') or '?'}” (görüşme: “{names.get('mic_comm') or '?'}", f"chosen_name{ · yankı engelleme .devices(aec_wanted) if  · yankı engelleme  else '?'}” (görüşme: “{ · yankı engelleme .devices(açık) if açık else '?'}", f"açık{kapalı.win_aec()}disabled{ (iki hatadan sonra bu açılışta kapalı).()}", f"last_error{ · son DSP hatası: .120()}", f"Windows izni: mikrofon {win_permissions.status()}", f"microphone{, kamera .camera()}", f" · engel: {blocker.yok()}", f"Antivirüs: {av.av()}", f"join{(bilgi yok).Spotify: ()}", f"_spotify{_bluetooth()}", f"
+def _bluetooth() -> list[str]:
+    """Hangi ses aygıtı Bluetooth (9.4: AirPods\'un mikrofonu sesi telefon kalitesine düşürüyor; önce veri)."""
+    try:
+        from .audio import win_aec
+        rep = win_aec.audio_report()
+    except Exception as exc:
+        return [f'Ses aygıtı türleri: ? ({type(exc).__name__})']
+    def show(items: list[dict], default: str) -> str:
+        return ', '.join((f"“{d['name']}” ({d['form']}{(' · BLUETOOTH' if d['bt'] else '')}{(' · varsayılan' if d['id'] == default else '')})" for d in items)) or 'yok'
+    mic_bt = any((d['bt'] and d['id'] == rep['default_mic'] for d in rep['mic']))
+    out = [f"Mikrofon türleri: {show(rep['mic'], rep['default_mic'])}", f"Hoparlör türleri: {show(rep['speaker'], rep['default_speaker'])}"]
+    if mic_bt:
+        out.append('UYARI: varsayılan mikrofon Bluetooth; Windows kulaklığı eller serbest kipine (HFP) geçirir, ses telefon kalitesine düşer.')
+    return out
+def _spotify() -> str:
+    try:
+        from .actions import win_media
+        return win_media.spotify_summary()
+    except Exception as exc:
+        return f'? ({type(exc).__name__})'
+def startup_report() -> None:
+    # ***<module>.startup_report: Failure: Different bytecode
+    try:
+        from .audio import devices
+        from .audio import win_aec
+        from . import win_permissions
+        release, build = (platform.release(), platform.version())
+        edition = getattr(platform, 'win32_edition', lambda: '')() or '?'
+        arch = os.environ.get('PROCESSOR_ARCHITECTURE', platform.machine())
+        try:
+            pa = devices.sd.get_portaudio_version()[1]
+        except Exception:
+            pa = '?'
+        names = win_aec.describe()
+        mics = win_aec.endpoints(win_aec._CAPTURE)
+        chosen = devices.selected_mic()
+        chosen_name = next((m['name'] for m in mics if m['id'] == chosen), '(çıkarılmış)') if chosen else 'varsayılan'
+        blocker = win_permissions.blocker('microphone') or 'yok'
+        log(f"teşhis: Windows {release} ({build}, {edition}, {arch}) · {pa} · mikrofon “{names.get('mic', '?')}” (görüşme: “{names.get('mic_comm', '?')}”), hoparlör “{names.get('speaker', '?')}” (görüşme: “{names.get('speaker_comm', '?')}”) · etkin giriş aygıtı {len(mics)} · izin engeli: {blocker} · yankı engelleme {('açık' if devices.aec_wanted() else 'kapalı')} · mikrofon ayarı {('açık' if settings.get('mic_enabled', True) is not False else 'KAPALI')}")
+        av = antivirus()
+        log('teşhis: antivirüs:', ', '.join(av) if av else '(bilgi yok)')
+    except Exception as exc:
+        log('teşhis günlüğü yazılamadı:', exc)

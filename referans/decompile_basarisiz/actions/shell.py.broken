@@ -1,0 +1,33 @@
+# Decompiled with PyLingual (https://pylingual.io)
+# Internal filename: 'jarvis\\actions\\shell.py'
+# Bytecode version: 3.12.0rc2 (3531)
+# Source timestamp: 1970-01-01 00:00:00 UTC (0)
+
+"""\nTerminal komutu çalıştırma — macOS bash\n"""
+import subprocess
+BLOCKED = ['rm -rf /', 'sudo rm -rf', 'mkfs', 'dd if=', ':(){:|:&};:', 'shutdown', 'reboot', 'halt', 'diskutil erase', 'diskutil apfs deletecontainer', '>:']
+def shell_run(command: str, timeout: int=30) -> str:
+    # irreducible cflow, using cdg fallback
+    # ***<module>.shell_run: Failure: Compilation Error
+    if not command:
+        return 'Komut belirtilmedi.'
+    else:
+        cmd_lower = command.lower()
+        stripped = command.strip()
+        if stripped.startswith(('rm ', 'mv ', 'cp ', 'chmod ', 'chown ', 'sudo ')):
+            return 'Güvenlik: Dosya veya yetki değiştiren komutlar doğrudan çalıştırılmıyor. Daha güvenli ve dar kapsamlı bir komut dene.'
+        else:
+            for blocked in BLOCKED:
+                if blocked in cmd_lower:
+                    return f'Güvenlik: Bu komut engellendi → {blocked}'
+    result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=timeout)
+    output = (result.stdout + result.stderr).strip()
+    if not output:
+        return 'Komut başarıyla çalıştı (çıktı yok).'
+        if len(output) > 800:
+            output = output[:800] + '\n... (çıktı kısaltıldı)'
+        return output
+        except subprocess.TimeoutExpired:
+            return f'Komut zaman aşımına uğradı ({timeout}s).'
+            except Exception as e:
+                    return f'Hata: {e}'

@@ -1,9 +1,18 @@
-# Decompiled with PyLingual (https://pylingual.io)
-# Internal filename: 'jarvis\\agenda.py'
-# Bytecode version: 3.12.0rc2 (3531)
-# Source timestamp: 1970-01-01 00:00:00 UTC (0)
+"""Kişisel gündem: bugünün ve bu haftanın takvimi, anımsatıcılar, notlar.
 
-"""Kişisel gündem: bugünün ve bu haftanın takvimi, anımsatıcılar, notlar.\n\nKendiliğinden konuşmada AI modeli rastgele bilgi vermez, kullanıcının kendi\ngündeminden söz eder: yaklaşan toplantı, geciken anımsatıcı, bekleyen not.\n\nTakvim ve anımsatıcılar yalnızca kullanıcı ilgili paneli açıp izin verdiyse\nokunur (Ayarlar\'daki panel dokunuşu: `calendar_panel`, `reminders_panel`).\nBöylece durup dururken bir macOS izin penceresi açılmaz. Okunamayan kaynak\natlanır; notlar her zaman vardır. Windows\'ta kaynak JARVIS\'in yerel ajandası\n(jarvis.win_agenda): izin gerekmez, hep okunur.\n\n`topics()` gündemi önem sırasına dizer; kendiliğinden konuşma her seferinde\nyakın zamanda değinilmemiş olanlardan birini seçer.\n"""
+Kendiliğinden konuşmada AI modeli rastgele bilgi vermez, kullanıcının kendi
+gündeminden söz eder: yaklaşan toplantı, geciken anımsatıcı, bekleyen not.
+
+Takvim ve anımsatıcılar yalnızca kullanıcı ilgili paneli açıp izin verdiyse
+okunur (Ayarlar'daki panel dokunuşu: `calendar_panel`, `reminders_panel`).
+Böylece durup dururken bir macOS izin penceresi açılmaz. Okunamayan kaynak
+atlanır; notlar her zaman vardır. Windows'ta kaynak JARVIS'in yerel ajandası
+(jarvis.win_agenda): izin gerekmez, hep okunur.
+
+`topics()` gündemi önem sırasına dizer; kendiliğinden konuşma her seferinde
+yakın zamanda değinilmemiş olanlardan birini seçer.
+"""
+
 from __future__ import annotations
 import datetime as dt
 import threading
@@ -11,12 +20,29 @@ import time
 from dataclasses import dataclass
 from typing import Any
 from . import notes, paths, settings
+
 REFRESH = 180.0
 SOON = 3600
-TR_DAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar']
-TR_MONTHS = ['', 'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']
-_cache: dict[str, Any] = {'at': 0.0, 'events': None, 'reminders': None}
+TR_DAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
+TR_MONTHS = [
+    "",
+    "Ocak",
+    "Şubat",
+    "Mart",
+    "Nisan",
+    "Mayıs",
+    "Haziran",
+    "Temmuz",
+    "Ağustos",
+    "Eylül",
+    "Ekim",
+    "Kasım",
+    "Aralık",
+]
+_cache: dict[str, Any] = {"at": 0.0, "events": None, "reminders": None}
 _lock = threading.Lock()
+
+
 @dataclass
 class Topic:
     key: str
@@ -24,149 +50,169 @@ class Topic:
     text: str
     rank: int
     start: float = 0.0
+
+
 def _events() -> list[dict] | None:
     if paths.IS_WIN:
         from . import win_agenda
+
         start = dt.datetime.combine(dt.date.today(), dt.time())
         return win_agenda.events_between(start, start + dt.timedelta(days=7))
+    elif not paths.IS_MAC or not settings.get("calendar_panel"):
+        return None
     else:
-        if not paths.IS_MAC or not settings.get('calendar_panel'):
-            return None
-        else:
-            from .actions import calendar as cal
-            ok, raw = cal._run_helper('week', timeout=20)
-            parsed, _detail, events = cal._parse_payload(raw) if ok else (False, raw, [])
-            return events if parsed else None
+        from .actions import calendar as cal
+
+        ok, raw = cal._run_helper("week", timeout=20)
+        parsed, _detail, events = cal._parse_payload(raw) if ok else (False, raw, [])
+        return events if parsed else None
+
+
 def _reminders() -> list[dict] | None:
     if paths.IS_WIN:
         from . import win_agenda
-        return win_agenda.reminder_rows('all', 20)
+
+        return win_agenda.reminder_rows("all", 20)
+    elif not paths.IS_MAC or not settings.get("reminders_panel"):
+        return None
     else:
-        if not paths.IS_MAC or not settings.get('reminders_panel'):
-            return None
-        else:
-            from .actions import reminders as rem
-            from .actions.calendar import _run_helper
-            ok, raw = _run_helper('reminders_list', payload={'query': 'all', 'limit': 20, 'list_name': ''}, timeout=20)
-            parsed, _detail, rows = rem._parse_payload(raw) if ok else (False, raw, [])
-            return rows if parsed else None
+        from .actions import reminders as rem
+        from .actions.calendar import _run_helper
+
+        ok, raw = _run_helper("reminders_list", payload={"query": "all", "limit": 20, "list_name": ""}, timeout=20)
+        parsed, _detail, rows = rem._parse_payload(raw) if ok else (False, raw, [])
+        return rows if parsed else None
+
+
 def invalidate() -> None:
     """Takvim ya da anımsatıcı değişti: bir sonraki snapshot yeniden okusun (yaklaşan etkinlik haberi kaçmasın)."""
     with _lock:
-        _cache['at'] = 0.0
-def snapshot(force: bool=False) -> dict[str, Any]:
-    """{\"events\": [...] | None, \"reminders\": [...] | None, \"notes\": [...]} — None: erişim yok."""
-    # ***<module>.snapshot: Failure: Different control flow
+        _cache["at"] = 0.0
+
+
+def snapshot(force: bool = False) -> dict[str, Any]:
+    """{"events": [...] | None, "reminders": [...] | None, "notes": [...]} — None: erişim yok."""
     with _lock:
-        fresh = _cache['at'] and time.monotonic() - _cache['at'] < REFRESH
-    if not force and (not fresh):
+        fresh = _cache["at"] and time.monotonic() - _cache["at"] < REFRESH
+    if force or not fresh:
         events, reminders = (_events(), _reminders())
         with _lock:
             _cache.update(at=time.monotonic(), events=events, reminders=reminders)
     with _lock:
-        return {'events': _cache['events'], 'reminders': _cache['reminders'], 'notes': list(reversed(notes.load()))[:6]}
+        return {"events": _cache["events"], "reminders": _cache["reminders"], "notes": list(reversed(notes.load()))[:6]}
+
+
 def _day(when: dt.datetime, now: dt.datetime) -> str:
     days = (when.date() - now.date()).days
     if days == 0:
-        return 'bugün'
+        return "bugün"
+    elif days == 1:
+        return "yarın"
+    elif days == -1:
+        return "dün"
+    elif 1 < days < 7:
+        return f"{TR_DAYS[when.weekday()]} ({when.day} {TR_MONTHS[when.month]})"
     else:
-        if days == 1:
-            return 'yarın'
-        else:
-            if days == (-1):
-                return 'dün'
-            else:
-                if 1 < days < 7:
-                    return f'{TR_DAYS[when.weekday()]} ({when.day} {TR_MONTHS[when.month]})'
-                else:
-                    return f'{when.day} {TR_MONTHS[when.month]}'
+        return f"{when.day} {TR_MONTHS[when.month]}"
+
+
 def _in(seconds: float) -> str:
     minutes = max(1, round(seconds / 60))
     if minutes < 60:
-        return f'{minutes} dakika sonra'
+        return f"{minutes} dakika sonra"
     else:
         hours, rest = divmod(minutes, 60)
         if rest:
-            return f'{hours} saat {rest} dakika sonra'
+            return f"{hours} saat {rest} dakika sonra"
         else:
-            return f'{hours} saat sonra'
-def topics(snap: dict[str, Any], now: dt.datetime | None=None) -> list[Topic]:
+            return f"{hours} saat sonra"
+
+
+def topics(snap: dict[str, Any], now: dt.datetime | None = None) -> list[Topic]:
     """Gündem, önem sırasıyla."""
     now = now or dt.datetime.now()
     ts = now.timestamp()
     out = []
-    for e in snap.get('events') or []:
-        start, end = (dt.datetime.fromtimestamp(e['start_ts']), dt.datetime.fromtimestamp(e['end_ts']))
-        if e['end_ts'] < ts:
+    for e in snap.get("events") or []:
+        start, end = (dt.datetime.fromtimestamp(e["start_ts"]), dt.datetime.fromtimestamp(e["end_ts"]))
+        if e["end_ts"] < ts:
             continue
         else:
-            place = f" ({e['location']})" if e.get('location') else ''
-            title = e['title']
-            if e['all_day']:
-                text, rank = (f'{_day(start, now)} (tüm gün) — {title}{place}', 3 if start.date() == now.date() else 6)
+            place = f" ({e['location']})" if e.get("location") else ""
+            title = e["title"]
+            if e["all_day"]:
+                text, rank = (f"{_day(start, now)} (tüm gün) — {title}{place}", 3 if start.date() == now.date() else 6)
+            elif e["start_ts"] <= ts:
+                text, rank = (f"şu an sürüyor ({start:%H:%M}–{end:%H:%M}) — {title}{place}", 5)
+            elif e["start_ts"] - ts <= SOON:
+                text, rank = (f"{_in(e['start_ts'] - ts)}, {start:%H:%M}'de — {title}{place}", 0)
+            elif start.date() == now.date():
+                text, rank = (f"bugün {start:%H:%M} — {title}{place}", 3)
+            elif (start.date() - now.date()).days == 1:
+                text, rank = (f"yarın {start:%H:%M} — {title}{place}", 6)
             else:
-                if e['start_ts'] <= ts:
-                    text, rank = (f'şu an sürüyor ({start:%H:%M}–{end:%H:%M}) — {title}{place}', 5)
-                else:
-                    if e['start_ts'] - ts <= SOON:
-                        text, rank = (f"{_in(e['start_ts'] - ts)}, {start:%H:%M}\'de — {title}{place}", 0)
-                    else:
-                        if start.date() == now.date():
-                            text, rank = (f'bugün {start:%H:%M} — {title}{place}', 3)
-                        else:
-                            if (start.date() - now.date()).days == 1:
-                                text, rank = (f'yarın {start:%H:%M} — {title}{place}', 6)
-                            else:
-                                text, rank = (f'{_day(start, now)} {start:%H:%M} — {title}{place}', 8)
-            out.append(Topic(f"ev:{title}:{e['start_ts']}", 'event', 'takvim: ' + text, rank, e['start_ts']))
-    for r in snap.get('reminders') or []:
-        title = r['title']
-        where = f" [{r['list_name']} listesi]" if r.get('list_name') else ''
-        if r['due_ts']:
-            due = dt.datetime.fromtimestamp(r['due_ts'])
-            clock = '' if r.get('all_day') else f' {due:%H:%M}'
-            if r['due_ts'] + (86400 if r.get('all_day') else 0) < ts:
-                text, rank = (f'gecikmiş ({_day(due, now)}{clock}\'di) — {title}', 1)
+                text, rank = (f"{_day(start, now)} {start:%H:%M} — {title}{place}", 8)
+            out.append(Topic(f"ev:{title}:{e['start_ts']}", "event", "takvim: " + text, rank, e["start_ts"]))
+    for r in snap.get("reminders") or []:
+        title = r["title"]
+        where = f" [{r['list_name']} listesi]" if r.get("list_name") else ""
+        if r["due_ts"]:
+            due = dt.datetime.fromtimestamp(r["due_ts"])
+            clock = "" if r.get("all_day") else f" {due:%H:%M}"
+            if r["due_ts"] + (86400 if r.get("all_day") else 0) < ts:
+                text, rank = (f"gecikmiş ({_day(due, now)}{clock}'di) — {title}", 1)
+            elif due.date() == now.date():
+                text, rank = (f"bugün{clock} — {title}", 2)
             else:
-                if due.date() == now.date():
-                    text, rank = (f'bugün{clock} — {title}', 2)
-                else:
-                    text, rank = (f'{_day(due, now)}{clock} — {title}', 7)
+                text, rank = (f"{_day(due, now)}{clock} — {title}", 7)
         else:
-            text, rank = (f'tarihsiz — {title}', 10)
-        out.append(Topic(f'rem:{title}', 'reminder', f'anımsatıcı: {text}{where}', rank))
-    for i, n in enumerate(snap.get('notes') or []):
-        when = notes._when(n.get('at', ''), long=True)
-        out.append(Topic(f"note:{n['id']}", 'note', f"not: «{n['text']}»" + (f' ({when})' if when else ''), 9 + (i > 1)))
+            text, rank = (f"tarihsiz — {title}", 10)
+        out.append(Topic(f"rem:{title}", "reminder", f"anımsatıcı: {text}{where}", rank))
+    for i, n in enumerate(snap.get("notes") or []):
+        when = notes._when(n.get("at", ""), long=True)
+        out.append(
+            Topic(f"note:{n['id']}", "note", f"not: «{n['text']}»" + (f" ({when})" if when else ""), 9 + (i > 1))
+        )
     out.sort(key=lambda t: (t.rank, t.start))
     return out
+
+
 def block(snap: dict[str, Any], items: list[Topic]) -> str:
     """Nota giden özet: modele gündemin tamamı (en önemli 10 madde) ve neyin okunamadığı."""
-    # ***<module>.block: Failure: Different control flow
-    lines = [f'- {t.text}' for t in items[:10]]
-    missing = [name for name, key in [('takvim', 'events'), ('anımsatıcılar', 'reminders')] if snap.get(key) is None]
+    lines = [f"- {t.text}" for t in items[:10]]
+    missing = [name for name, key in [("takvim", "events"), ("anımsatıcılar", "reminders")] if snap.get(key) is None]
     if missing and paths.IS_MAC:
-            lines.append(f"- ({' ve '.join(missing)} okunamıyor; izin verilmemiş)")
+        lines.append(f"- ({' ve '.join(missing)} okunamıyor; izin verilmemiş)")
     if not items:
-        lines.append('- gündemde kayıtlı bir şey yok')
-    return '[KULLANICININ GÜNDEMİ]\n' + '\n'.join(lines)
+        lines.append("- gündemde kayıtlı bir şey yok")
+    return "[KULLANICININ GÜNDEMİ]\n" + "\n".join(lines)
+
+
 def status() -> dict[str, Any]:
-    """Ayarlar › Konuşma: hangi kaynak okunabiliyor. off = panel hiç açılmadı, denied = izin yok,\n    na = bu işletim sisteminde yok (gösterilmez)."""
+    """Ayarlar › Konuşma: hangi kaynak okunabiliyor. off = panel hiç açılmadı, denied = izin yok,
+    na = bu işletim sisteminde yok (gösterilmez)."""
     snap = snapshot(force=True)
+
     def state(flag: str, value: list | None) -> str:
         if paths.IS_WIN:
-            return 'ok'
+            return "ok"
+        elif not paths.IS_MAC:
+            return "na"
+        elif not settings.get(flag):
+            return "off"
         else:
-            if not paths.IS_MAC:
-                return 'na'
-            else:
-                if not settings.get(flag):
-                    return 'off'
-                else:
-                    return 'ok' if value is not None else 'denied'
-    return {'calendar': state('calendar_panel', snap['events']), 'events': len(snap['events'] or []), 'reminders': state('reminders_panel', snap['reminders']), 'reminder_count': len(snap['reminders'] or []), 'notes': len(notes.load())}
-def soon(snap: dict[str, Any], within: float, now: float | None=None) -> list[dict]:
+            return "ok" if value is not None else "denied"
+
+    return {
+        "calendar": state("calendar_panel", snap["events"]),
+        "events": len(snap["events"] or []),
+        "reminders": state("reminders_panel", snap["reminders"]),
+        "reminder_count": len(snap["reminders"] or []),
+        "notes": len(notes.load()),
+    }
+
+
+def soon(snap: dict[str, Any], within: float, now: float | None = None) -> list[dict]:
     """`within` saniye içinde başlayacak (tüm gün olmayan) etkinlikler."""
-    # ***<module>.soon: Failure: Different control flow
     now = now or time.time()
-    return [e for e in snap.get('events') or [] if e['all_day'] or 0 < e['start_ts'] - now <= within]
+    return [e for e in snap.get("events") or [] if not e["all_day"] and 0 < e["start_ts"] - now <= within]

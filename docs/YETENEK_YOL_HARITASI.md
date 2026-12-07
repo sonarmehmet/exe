@@ -1,0 +1,280 @@
+# JARVIS V4 — Ortak Yetenek Yol Haritası
+
+Bu dosya, JARVIS'e yetenek (eklenti) yazan **tüm Claude hesaplarının ortak sıra listesidir**.
+Herkes sırayla, sıradaki boş yeteneği alır, yazar, test eder, bu dosyayı günceller ve geri verir.
+
+- Toplam hedef: **115 yetenek**
+- Biten: **7** (S001–S007)
+- Depo: `https://github.com/sonarmehmet/.exe`
+- Eklenti klasörü (depoda): `jarvis/eklentiler/`
+- Kullanıcı eklenti klasörü (isteğe bağlı, depodakinin üstüne yazar): `%APPDATA%\JARVIS V4\plugins\`
+- Yükleyici: `jarvis/selfdev.py` içindeki `load_plugins` (önce kullanıcı klasörü, sonra `jarvis/eklentiler/`)
+
+---
+
+## 1. Çalışma düzeni (sırayla, çakışmasız)
+
+1. Kullanıcı bu dosyayı **tek bir Claude'a** verir. Aynı anda iki hesaba verilmez, yoksa aynı numaralar çakışır.
+2. Claude, tablodan **durumu `BOŞ` olan ilk 5 yeteneği** alır (sıra numarasına göre, atlamadan).
+3. Almadan önce bu dosyada o satırların durumunu `ALINDI (hesap etiketi)` yapar.
+4. Her yetenek için bir `.py` yazar, `jarvis/eklentiler/` içine koyar ve test eder.
+5. Bittiğinde durumu `BİTTİ` yapar, "Biten" sayısını günceller, güncel dosyayı kullanıcıya geri verir.
+6. Kullanıcı dosyayı sıradaki Claude hesabına verir. Bir hesap bir turda en fazla 5 yetenek yazar.
+
+---
+
+## 2. Eklenti biçimi (zorunlu)
+
+Her yetenek **tek bir `.py` dosyası**dır. Dosya adı = `PLUGIN["name"]` = tablodaki eklenti adı.
+
+```python
+PLUGIN = {
+    "name": "eklenti_adi",
+    "description": "Ne yaptığı ve hangi isteklerde kullanılacağı. Türkçe örnek cümleler ver.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "islem": {"type": "string", "enum": ["islem_a", "islem_b"], "description": "Yapılacak işlem."},
+            "deger": {"type": "number", "description": "Birimiyle birlikte açıkla."},
+        },
+        "required": ["islem"],
+    },
+}
+
+
+def run(parameters: dict, player=None, session_memory=None) -> str:
+    try:
+        islem = str(parameters.get("islem") or "").strip().lower()
+        if islem == "islem_a":
+            return "Türkçe, sesli okunabilir sonuç."
+        return "Geçerli bir işlem belirlenemedi."
+    except Exception as exc:
+        return f"İşlem tamamlanamadı: {type(exc).__name__}."
+```
+
+### Kurallar
+
+- `run()` her zaman **Türkçe düz metin** döndürür. Tablo, markdown, emoji kullanma; sonuç sesli okunuyor.
+- `run()` **asla hata fırlatmaz**; her şey `try/except` içinde, hata mesajı kısa ve anlaşılır.
+- Dosya **LF** satır sonuyla ve **UTF-8** kaydedilir (CRLF olmaz, hash buna göre alınıyor).
+- Sadece standart kütüphane tercih et. Harici paket gerekiyorsa **fonksiyonun içinde** import et ve eksikse `"X paketi kurulu olmalı"` de. Dosya başında harici import olmaz.
+- Python 3.9 uyumlu yaz (`str | None` kullanacaksan dosyanın en üstüne `from __future__ import annotations`).
+- Tehlikeli işlemleri (silme, süreç kapatma, ağdan indirip çalıştırma, kayıt defteri) **yapma**; gerekiyorsa onay mesajı döndür ve sınırla.
+- Güvenlik/yasa açısından sorunlu eklenti yazma: zararlı yazılım, izinsiz gözetleme, parola kırma vb. yok.
+- Güncel veri isteyen konularda (vergi oranları, fiyatlar, mevzuat) rakam **gömme**; kullanıcıdan al veya "güncel kaynaktan doğrulayın" notu ekle.
+- Mühendislik hesaplarında **birimleri açıkça yaz**, varsayımları sonuç metnine ekle, "ön boyutlandırmadır" uyarısını ver.
+- Aynı işi yapan eklenti varsa yenisini yazma; mevcutlara bak (S001–S007) ve tabloda "Not" sütununa yaz.
+
+### Yükleme kontrolü
+
+JARVIS eklentileri `jarvis/selfdev.py` içindeki yükleyiciyle açılışta tarar. Yükleyici şunları arar:
+- `PLUGIN` sözlüğü, `name` alanı **dosya adıyla birebir aynı** olmalı
+- `PLUGIN["parameters"]["type"] == "object"`
+- `run()` çağrılabilir olmalı
+- Yerleşik bir aracın adını kullanma (`open_app`, `weather` vb.); çakışan eklenti atlanır
+
+Açılıştan sonra `%APPDATA%\JARVIS V4\plugins_durum.json` dosyası hangi eklentinin yüklendiğini ve atlananların nedenini gösterir.
+
+### Test (zorunlu)
+
+Her eklenti teslimden önce şu üç şeyle denenir:
+1. `import` edilir, `PLUGIN` JSON'a çevrilebilir (`json.dumps(PLUGIN)`).
+2. Her `islem` için en az bir normal ve bir eksik/yanlış parametreli çağrı yapılır; hiçbirinde hata fırlamamalı.
+3. Elle hesaplanabilir en az bir sonuç doğrulanır (hesap eklentilerinde).
+
+---
+
+## 3. Kayıt klasörü üretimi (isteğe bağlı)
+
+Kaynaktan çalışan sürümde `selfdev` vardır ve kendi kaydını (`değişiklikler` klasörü) kendisi tutar; elle kayıt üretmek gerekmez.
+Gerekirse:
+
+```
+python scripts/kayit_olustur.py jarvis/eklentiler/eklenti_adi.py --istek "Kullanıcı isteği" --gerekce "Eklenti ne yapar"
+```
+
+---
+
+## 4. Diğer Claude hesaplarına verilecek prompt
+
+Hazır prompt: **`docs/DIGER_HESAPLAR_PROMPT.md`**. İçeriğini kopyala, bu dosyayla birlikte (veya depo zip'iyle) ver.
+
+---
+
+## 5. Yetenek listesi (sıra numarasıyla alınır)
+
+Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
+
+### A) Tamamlananlar
+
+| No | Eklenti adı | Kapsam | Durum |
+|---|---|---|---|
+| S001 | office_asistani | Word, Excel, PowerPoint bilgi ve işlemleri | BİTTİ |
+| S002 | ofis_belge_islemleri | Ofis belgesi oluşturma ve düzenleme | BİTTİ |
+| S003 | mekanik_tesisat_tahmin | Kanal kesiti, ısı yükü, boru maliyeti, CAD standardı | BİTTİ |
+| S004 | bilgisayar_kullanimi | Uygulama aç, sistem durumu, ekran görüntüsü, klavye, dosya ara | BİTTİ |
+| S005 | kod_yazma | Kod yaz, kaydet, söz dizimi denetle, çalıştır, şablon | BİTTİ |
+| S006 | tesisat_hesaplari | Boru çapı, basınç kaybı, pompa, genleşme tankı, sıcak su, yakıt | BİTTİ |
+| S007 | makine_muhendisligi | Tork, mil, kiriş, dişli, kesme, cıvata, rulman, birim | BİTTİ |
+
+### B) Mühendislik: tesisat, enerji, yapı
+
+| No | Eklenti adı | Kapsam | Durum |
+|---|---|---|---|
+| S008 | elektrik_tesisat_hesabi | Kablo kesiti, gerilim düşümü, akım taşıma, sigorta seçimi | BOŞ |
+| S009 | aydinlatma_hesabi | Lüks seviyesi, armatür sayısı, kullanım faktörü | BOŞ |
+| S010 | klima_havalandirma_hesabi | Soğutma yükü, taze hava, psikrometri, split/VRF kapasite | BOŞ |
+| S011 | isi_yalitimi_hesabi | U değeri, katman hesabı, ısı kaybı, yoğuşma kontrolü | BOŞ |
+| S012 | yangin_tesisati_hesabi | Sprinkler, yangın dolabı, hidrant debisi ön hesabı | BOŞ |
+| S013 | temiz_pis_su_hesabi | Armatür birim değeri, tesisat debisi, pis su boru çapı | BOŞ |
+| S014 | dogalgaz_tesisati_hesabi | Gaz debisi, boru çapı, basınç düşümü, sayaç seçimi | BOŞ |
+| S015 | gunes_enerjisi_tasarimi | PV panel sayısı, invertör, üretim tahmini, geri ödeme | BOŞ |
+| S016 | isi_pompasi_secimi | Kapasite, COP, tampon tankı, işletme maliyeti | BOŞ |
+| S017 | kazan_baca_hesabi | Baca çapı, çekiş, yakma havası, kazan dairesi havalandırma | BOŞ |
+| S018 | yapi_statik_on_boyut | Kiriş, kolon, döşeme ön boyutlandırma | BOŞ |
+| S019 | betonarme_donati_hesabi | Eğilme donatısı, etriye, paspayı, donatı listesi | BOŞ |
+| S020 | celik_baglanti_hesabi | Cıvatalı ve kaynaklı birleşim, bağlantı levhası | BOŞ |
+| S021 | zemin_temel_on_hesap | Taşıma gücü, oturma, temel boyutu ön hesabı | BOŞ |
+| S022 | mimari_alan_imar_hesabi | TAKS, KAKS, brüt/net alan, otopark sayısı | BOŞ |
+| S023 | enerji_verimliligi_hesabi | Bina enerji ihtiyacı, sınıf tahmini, iyileştirme önerisi | BOŞ |
+| S024 | fan_kanal_secimi | Fan seçimi, kanal basınç kaybı, çalışma noktası | BOŞ |
+| S025 | pompa_egrisi_calisma_noktasi | Pompa ve sistem eğrisi kesişimi, paralel/seri pompa | BOŞ |
+| S026 | esanjor_hesabi | LMTD, NTU, plakalı eşanjör alanı, kapasite | BOŞ |
+| S027 | buhar_termodinamik_tablo | Doymuş/kızgın buhar özellikleri, entalpi, kazan verimi | BOŞ |
+| S028 | soguk_hava_deposu_hesabi | Soğutma yükü, evaporatör, kompresör ön seçimi | BOŞ |
+| S029 | hidrofor_depo_hesabi | Hidrofor kapasitesi, su deposu hacmi, basınç ayarı | BOŞ |
+| S030 | sihhi_tesisat_metraj | Boru, fittings, armatür metrajı ve malzeme listesi | BOŞ |
+
+### C) Mühendislik: makine, imalat, otomasyon
+
+| No | Eklenti adı | Kapsam | Durum |
+|---|---|---|---|
+| S031 | tolerans_gecme_hesabi | ISO 286 tolerans ve geçme tabloları, sıkı/gevşek geçme | BOŞ |
+| S032 | kaynak_hesabi | Köşe kaynağı boyutu, dayanım, kaynak sembolleri | BOŞ |
+| S033 | yay_hesabi | Basma, çekme, burulma yayı; sertlik ve gerilme | BOŞ |
+| S034 | kayis_kasnak_zincir | Kasnak çapı, kayış uzunluğu, zincir adım ve güç | BOŞ |
+| S035 | hidrolik_pnomatik | Silindir kuvveti, debi, pompa, hava tüketimi, valf seçimi | BOŞ |
+| S036 | yorulma_omur_analizi | S-N eğrisi, Goodman, Miner kümülatif hasar | BOŞ |
+| S037 | titresim_dengeleme | Doğal frekans, kritik hız, balans sınıfı | BOŞ |
+| S038 | sonlu_eleman_on_analiz | Basit kafes ve kiriş çözümü (matris yöntemi) | BOŞ |
+| S039 | cnc_gcode_uretici | Delik, cep, kontur için G-kod üretimi ve kontrolü | BOŞ |
+| S040 | talasli_imalat_zaman_maliyet | İşleme süresi, takım ömrü, parça maliyeti | BOŞ |
+| S041 | uretim_planlama | İş akışı, tezgah yükü, kapasite ve termin hesabı | BOŞ |
+| S042 | kalite_kontrol_spc | Cp/Cpk, kontrol kartı, örnekleme planı | BOŞ |
+| S043 | malzeme_secimi | Özellik karşılaştırma, ağırlık, maliyet ve uygunluk | BOŞ |
+| S044 | motor_vfd_secimi | Elektrik motoru, sürücü, şalt ve kablo seçimi | BOŞ |
+| S045 | plc_ladder_kod | Ladder/ST mantık üretimi, adres tablosu, I/O listesi | BOŞ |
+| S046 | arduino_esp32_proje | Sensör/aktüatör kodu, pin planı, devre notu | BOŞ |
+| S047 | sensor_secimi_kalibrasyon | Sensör tipi, aralık, doğruluk, kalibrasyon tablosu | BOŞ |
+| S048 | bakim_ariza_teshis | Arıza belirtisine göre muhtemel neden ve kontrol listesi | BOŞ |
+| S049 | periyodik_bakim_plani | Makine bakım takvimi, yedek parça listesi, MTBF/MTTR | BOŞ |
+| S050 | is_guvenligi_risk_analizi | Risk matrisi, 5x5, KKD listesi, iş izin formu | BOŞ |
+
+### D) CAD, çizim, 3B
+
+| No | Eklenti adı | Kapsam | Durum |
+|---|---|---|---|
+| S051 | dxf_cizim_olusturma | `ezdxf` ile çizgi, daire, yazı, katman; basit plan çizimi | BOŞ |
+| S052 | dxf_okuma_metraj | DXF'ten uzunluk, alan, blok sayısı çıkarma | BOŞ |
+| S053 | teknik_resim_okuma | Çizim notları, ölçü, tolerans ve yüzey işareti açıklama | BOŞ |
+| S054 | model_3b_uretici | CadQuery/trimesh ile parametrik parça, STL çıktısı | BOŞ |
+| S055 | uc_boyutlu_baski_hazirlik | Dilimleme ayarı, malzeme, destek ve süre tahmini | BOŞ |
+| S056 | pdf_cizim_okuma | PDF çizimden metin ve tablo çıkarma, antet bilgisi | BOŞ |
+| S057 | metraj_kesif_cikarma | Kalem kalem metraj, birim fiyat çarpımı, kesif tablosu | BOŞ |
+| S058 | birim_fiyat_analizi | Analiz formu: malzeme + işçilik + makine + genel gider | BOŞ |
+| S059 | hakedis_hazirlama | Hakediş cetveli, kesintiler, fiyat farkı hesabı | BOŞ |
+| S060 | is_programi_gantt | Gantt, kritik yol, bağımlılık ve süre hesabı | BOŞ |
+
+### E) Bilgisayar, dosya, otomasyon
+
+| No | Eklenti adı | Kapsam | Durum |
+|---|---|---|---|
+| S061 | dosya_yonetimi | Toplu yeniden adlandırma, türe göre düzenleme, kopya bulma | BOŞ |
+| S062 | yedekleme_senkron | Klasör yedekleme, artımlı kopya, geri yükleme kontrolü | BOŞ |
+| S063 | arsiv_islemleri | Zip/7z/tar oluşturma ve çıkarma, arşiv içeriği listeleme | BOŞ |
+| S064 | pdf_islemleri | PDF birleştir/böl/döndür, metin çıkar, sıkıştır | BOŞ |
+| S065 | ocr_metin_cikarma | Görselden ve taranmış PDF'den metin çıkarma | BOŞ |
+| S066 | gorsel_duzenleme | Boyutlandırma, format çevirme, kırpma, filigran | BOŞ |
+| S067 | ses_video_donusturme | ffmpeg ile format çevirme, kırpma, ses çıkarma | BOŞ |
+| S068 | pencere_yonetimi | Pencere listele, odakla, yerleştir, ekranlar arası taşı | BOŞ |
+| S069 | gorev_zamanlayici | Zamanlı görev, tekrarlı iş, geri sayım | BOŞ |
+| S070 | hatirlatici_ajanda | Hatırlatıcı, yapılacaklar, takvim notları | BOŞ |
+| S071 | sistem_bakim_temizlik | Geçici dosya, disk analizi, başlangıç programları (silme onaylı) | BOŞ |
+| S072 | ag_tanilama | Ping, DNS, port, hız, Wi-Fi sorun giderme | BOŞ |
+| S073 | yazilim_kurulum_guncelleme | winget ile arama, kurma, güncelleme listesi (onaylı) | BOŞ |
+| S074 | parola_guvenlik | Parola gücü, güvenli parola üretici, güvenlik kontrol listesi | BOŞ |
+| S075 | ekran_kaydi_alinti | Ekran kaydı, bölge alıntısı, kayıt klasörü yönetimi | BOŞ |
+| S076 | panoda_gecmis_yoneticisi | Pano geçmişi, sık kullanılan metin parçaları | BOŞ |
+| S077 | sesli_komut_ayarlari | Ses, mikrofon, konuşma hızı, uyandırma ayarları | BOŞ |
+| S078 | medya_kontrol | Müzik/video oynat, durdur, ses seviyesi, çalma listesi | BOŞ |
+
+### F) Yazılım ve veri
+
+| No | Eklenti adı | Kapsam | Durum |
+|---|---|---|---|
+| S079 | git_github_yardimcisi | Durum, commit, dal, fark özeti, hata ayıklama | BOŞ |
+| S080 | sql_veritabani | SQLite sorgu, tablo oluşturma, CSV'den içe aktarma | BOŞ |
+| S081 | web_arastirma | Sayfa özeti, bağlantı çıkarma, çoklu kaynak karşılaştırma | BOŞ |
+| S082 | api_istemcisi | REST isteği, JSON biçimlendirme, başlık ve yetki yönetimi | BOŞ |
+| S083 | regex_metin_isleme | Regex üretme ve test, toplu metin dönüştürme | BOŞ |
+| S084 | kod_inceleme_hata_ayiklama | Hata izi okuma, olası neden, düzeltme önerisi | BOŞ |
+| S085 | test_yazma | pytest taslağı, sınır durum listesi, örnek veri üretimi | BOŞ |
+| S086 | kod_dokumantasyon | Docstring, README, işlev özeti, kullanım örnekleri | BOŞ |
+| S087 | javascript_node_araclari | Node betiği, npm komutları, paket.json oluşturma | BOŞ |
+| S088 | web_sitesi_olusturma | Çok sayfalı statik site, form, stil, yerel önizleme | BOŞ |
+| S089 | c_cpp_derleme | Derleme, hata okuma, Makefile/CMake taslağı | BOŞ |
+| S090 | excel_vba_makro | VBA makro yazma, formül önerisi, otomasyon betiği | BOŞ |
+| S091 | veri_analizi_pandas | CSV/Excel özet, temizleme, gruplama, korelasyon | BOŞ |
+| S092 | grafik_gorsellestirme | Çizgi/çubuk/dağılım grafiği üretip PNG kaydetme | BOŞ |
+| S093 | istatistik_hesaplari | Ortalama, sapma, güven aralığı, regresyon, hipotez testi | BOŞ |
+| S094 | matematik_cozucu | Denklem, türev, integral, matris, adım adım çözüm | BOŞ |
+| S095 | fizik_formul_kutuphanesi | Mekanik, ısı, elektrik formülleri ve sabitler | BOŞ |
+
+### G) İş, günlük yaşam, bilgi
+
+| No | Eklenti adı | Kapsam | Durum |
+|---|---|---|---|
+| S096 | eposta_taslak_ozet | E-posta taslağı, ton ayarı, uzun yazışma özeti | BOŞ |
+| S097 | toplanti_notu_aksiyon | Toplantı notundan karar ve aksiyon listesi çıkarma | BOŞ |
+| S098 | ceviri_cok_dilli | Türkçe-İngilizce-Almanca çeviri, teknik terim sözlüğü | BOŞ |
+| S099 | uzun_metin_ozetleme | Belge özeti, madde madde çıkarım, anahtar kelime | BOŞ |
+| S100 | rapor_yazim_sablonlari | Teknik rapor, ön rapor, şartname ve fizibilite iskeleti | BOŞ |
+| S101 | teklif_sozlesme_taslagi | Teklif mektubu, iş sözleşmesi ve şartname taslağı | BOŞ |
+| S102 | fatura_gider_takip | Gider kaydı, KDV ayrıştırma, aylık özet | BOŞ |
+| S103 | butce_finans_hesaplari | Bütçe, kredi taksidi, faiz, geri ödeme, nakit akışı | BOŞ |
+| S104 | vergi_sgk_hesaplari_tr | KDV, stopaj, brütten nete; oranlar kullanıcıdan alınır | BOŞ |
+| S105 | proje_yonetimi_risk | WBS, risk kaydı, kaynak planı, ilerleme yüzdesi | BOŞ |
+| S106 | sunum_konusma_metni | Slayt akışı, konuşma notu, süre planı | BOŞ |
+| S107 | cv_ozgecmis_hazirlama | Özgeçmiş, ön yazı, mülakat hazırlık soruları | BOŞ |
+| S108 | ogrenme_plani_ders | Çalışma planı, konu özeti, test soruları, tekrar takvimi | BOŞ |
+| S109 | hava_konum_bilgisi | Hava durumu, yol tarifi mantığı, saat dilimi, mesafe | BOŞ |
+| S110 | haber_rss_ozet | RSS ve haber sayfalarından günlük özet | BOŞ |
+| S111 | yemek_alisveris_listesi | Tarif, porsiyon ölçekleme, alışveriş listesi, kalori tahmini | BOŞ |
+| S112 | seyahat_planlama | Rota, süre, bütçe, kontrol listesi (güncel fiyatlar kullanıcıdan) | BOŞ |
+| S113 | saglik_spor_takip | Antrenman planı, su/uyku takibi (tıbbi tavsiye vermez) | BOŞ |
+| S114 | akilli_ev_kontrol | Ev otomasyonu komutları, sahne ve zamanlayıcı mantığı | BOŞ |
+| S115 | mevzuat_standart_arama | TS, EN, ISO ve yönetmelik arama, madde özeti, güncellik uyarısı | BOŞ |
+
+---
+
+## 6. Teslim notları
+
+Her Claude, bitirdiği turda buraya kısa bir not ekler.
+
+| Tur | Hesap etiketi | Yetenekler | Notlar / varsayımlar / eksikler |
+|---|---|---|---|
+| 0 | Claude (ilk tur) | S004–S007 | Windows'ta denenmedi. `bilgisayar_kullanimi` için pyautogui ve Pillow gerekebilir. |
+|   |   |   |   |
+
+---
+
+## 7. Sık yapılan hatalar
+
+- Dosya adı ile `PLUGIN["name"]` farklı olmak.
+- `run()` içinde yakalanmamış hata (özellikle `float(None)`, sıfıra bölme, boş liste).
+- Sonuçta tablo, madde işareti, markdown. JARVIS bunu sesli okuyor.
+- Dosyayı CRLF ile kaydetmek (kayıt hash'i ve fark dosyası bozulur).
+- Harici paketi dosya başında import edip paket yoksa eklentinin hiç yüklenmemesi.
+- Eklentiyi `jarvis/eklentiler/` yerine başka bir klasöre koymak (yükleyici orayı ve `%APPDATA%\JARVIS V4\plugins` klasörünü tarar).
+- Mevcut `jarvis/tools/` veya `*.pyc` / `*.py.broken` dosyalarını düzenlemek. Bu depo geri derlenmiş; sadece `jarvis/eklentiler/` ve `docs/` değişir.
+- Güncel oranları (vergi, fiyat, tarife) koda gömmek.

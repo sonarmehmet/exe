@@ -1,0 +1,418 @@
+﻿# Source Generated with Decompyle++
+# File: win_docs.pyc (Python 3.12)
+
+__doc__ = "Belgeler (Windows): PDF, Office/ODF/RTF/HTML okuma, Word belgesi yazma, Excel'in liste ay─▒r─▒c─▒s─▒.\n\nMac'te bunlar─▒ macOS yap─▒yor (Quartz PDF, textutil, Quick Look). Windows'ta Office kurulu olmayabilir, bu y├╝zden\ndosyalar do─şrudan okunur: docx/xlsx/pptx ve ODT/ODS/ODP zip i├ğinde XML, RTF ve HTML d├╝z metne ├ğevrilir. Eski\nikili bi├ğimler (.doc, .xls, .ppt) okunamaz. PDF i├ğin PDFium (pypdfium2); PDFium ayn─▒ anda tek i┼ş par├ğac─▒─ş─▒ndan\nkullan─▒lmal─▒ (kilit). attachments.py ve files.py buradaki i┼şlevleri yaln─▒zca Windows'ta ├ğa─ş─▒r─▒r.\n\nDosyalar g├╝venilmez: zip i├ğindeki par├ğalar beyan edilen boyuta de─şil ger├ğekten okunan bayta g├Âre s─▒n─▒rlan─▒r\n(zip bombas─▒), tablolar ak─▒┼şla okunur ve yeterince metin toplan─▒nca b─▒rak─▒l─▒r (b├╝y├╝k Excel), say─▒ i├ğeren\n├Â─şeler (ODF bo┼şluk tekrar─▒, tekrarlanan h├╝cre/sat─▒r) ├╝stten s─▒n─▒rlan─▒r.\n"
+from __future__ import annotations
+import codecs
+import ctypes
+import datetime as dt
+import html
+import re
+import threading
+import zipfile
+from html.parser import HTMLParser
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from  import win_files
+MAX_PART = 41943040
+MAX_STREAM = 419430400
+MAX_FILE = 16777216
+TEXT_STOP = 40000
+OFFICE_PREVIEW = {
+    'odp',
+    'ods',
+    'docm',
+    'pptx',
+    'xlsm',
+    'xlsx'}
+_SHORTCUTS = {
+    'lnk',
+    'pif',
+    'scf',
+    'url'}
+_pdf_lock = threading.Lock()
+
+def _pdf_render(doc = None, index = None, side = None):
+    page = doc[index]
+    
+    try:
+        (w, h) = page.get_size()
+        scale = side / max(w, h, 1)
+        page.close()
+        return page.render(scale = scale).to_pil().copy()
+    except:
+        page.close()
+
+
+
+def read_pdf(att = None, path = None):
+    """attachments._pdf'nin Windows h├óli: metni; metni yoksa (taranm─▒┼ş) ilk sayfalar─▒n g├Âr├╝nt├╝s├╝."""
+    import pypdfium2 as pdfium
+    A = attachments
+    import 
+    att.kind = 'pdf'
+    _pdf_lock
+    doc = pdfium.PdfDocument(path)
+    pages = len(doc)
+    att.label = f'''PDF ┬À {pages} SAYFA'''
+    size = 0
+    chunks = []
+    for i in range(pages):
+        page = doc[i]
+        textpage = page.get_textpage()
+        chunks.append(textpage.get_text_range().replace('´┐¥', ''))
+        textpage.close()
+        page.close()
+        size += len(chunks[-1])
+        if not size > TEXT_STOP:
+            continue
+        range(pages)
+    (text, cut) = A._clip('\n\n'.join(chunks))
+    if not cut:
+        cut
+    cut = len(chunks) < pages
+    if len(text) >= 200 or len(text) >= 40 * pages:
+        att.text = text
+        att.info = f'''PDF, {pages} sayfa. Metni a┼şa─ş─▒da''' + f''' (ilk {len(text):,} karakter; gerisi kesildi)''' if cut else '' + ':'
+        if pages:
+            att.thumb = A._thumb(A._jpeg(_pdf_render(doc, 0, A.THUMB_SIDE * 2), A.THUMB_SIDE * 2))
+        doc.close()
+        None(None, None)
+        return None
+    count = min(pages, A.PDF_PAGE_IMAGES)
+    for i in range(count):
+        att.images.append(A._jpeg(_pdf_render(doc, i, A.MAX_SIDE)))
+    doc.close()
+    None(None, None)
+# WARNING: Decompyle incomplete
+
+
+def pdf_thumb(path = None, side = None):
+    '''Dosya kart─▒ i├ğin ilk sayfa (PIL) ya da None (┼şifreli/bozuk).'''
+    import pypdfium2 as pdfium
+    _pdf_lock
+    doc = pdfium.PdfDocument(str(path))
+    doc.close()
+    None(None, None)
+    return 
+    except pdfium.PdfiumError:
+        None(None, None)
+        return None
+    doc.close()
+    with None:
+        if not None:
+            pass
+
+W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+MC = '{http://schemas.openxmlformats.org/markup-compatibility/2006}'
+S = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+A_NS = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
+P = '{http://schemas.openxmlformats.org/presentationml/2006/main}'
+R = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
+PR = '{http://schemas.openxmlformats.org/package/2006/relationships}'
+OFFICE = '{urn:oasis:names:tc:opendocument:xmlns:office:1.0}'
+TEXT = '{urn:oasis:names:tc:opendocument:xmlns:text:1.0}'
+TABLE = '{urn:oasis:names:tc:opendocument:xmlns:table:1.0}'
+DRAW = '{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}'
+PRESENTATION = '{urn:oasis:names:tc:opendocument:xmlns:presentation:1.0}'
+
+class _Capped:
+    '''Zip par├ğas─▒n─▒ okurken ger├ğekten a├ğ─▒lan bayt─▒ sayar: beyan edilen boyut sahte olabilir (zip bombas─▒).'''
+    
+    def __init__(self = None, raw = None, limit = None):
+        self.raw, self.left = raw, limit
+
+    
+    def read(self = None, n = None):
+        pass
+    # WARNING: Decompyle incomplete
+
+
+
+def _xml(z = None, name = None):
+    f = z.open(name)
+    data = f.read(MAX_PART + 1)
+    None(None, None)
+# WARNING: Decompyle incomplete
+
+
+def _stream(z = None, name = None):
+    '''(olay, ├Â─şe) ak─▒┼ş─▒; i┼şlenen ├Â─şe bitince ebeveyninden ├ğ─▒kar─▒l─▒r, bellek b├╝y├╝mez.'''
+    pass
+# WARNING: Decompyle incomplete
+
+
+def _rels(z = None, name = None, base = None):
+    '''─░li┼şki kimli─şi ÔåÆ zip i├ğindeki yol.'''
+    
+    try:
+        root = _xml(z, name)
+        out = { }
+        for rel in root.iter(PR + 'Relationship'):
+            if not rel.get('Target'):
+                rel.get('Target')
+            target = ''
+            out[rel.get('Id')] = target.lstrip('/') if target.startswith('/') else base + target
+        return out
+    except KeyError:
+        return 
+
+
+_W_SKIP = {
+    W + 'pPr',
+    W + 'rPr',
+    W + 'del',
+    W + 'moveFrom',
+    MC + 'Fallback',
+    W + 'sectPr'}
+_W_WRAP = {
+    W + 'sdt',
+    W + 'sdtContent',
+    W + 'customXml',
+    W + 'smartTag'}
+
+def _w_children(el = None, tag = None):
+    '''Do─şrudan ├ğocuklar (i├ğerik denetimi gibi sarmalay─▒c─▒lar─▒n i├ği dahil); i├ğ i├ğe tablolara inmez.'''
+    pass
+# WARNING: Decompyle incomplete
+
+
+def _w_inline(el = None, out = None, extra = None):
+    for child in el:
+        tag = child.tag
+        if tag == W + 't':
+            if not child.text:
+                child.text
+            out.append('')
+            continue
+        if tag == W + 'tab':
+            out.append('\t')
+            continue
+        if tag in (W + 'br', W + 'cr'):
+            out.append('\n')
+            continue
+        if tag == W + 'txbxContent':
+            _w_body(child, extra)
+            continue
+        if not tag not in _W_SKIP:
+            continue
+        _w_inline(child, out, extra)
+
+
+def _w_para(p = None, lines = None):
+    out = []
+    extra = []
+    _w_inline(p, out, extra)
+    text = ''.join(out)
+    listed = p.find(f'''{W}pPr/{W}numPr''') is not None
+    lines.append(f'''ÔÇó {text}''' if listed and text.strip() else text)
+    lines.extend(extra)
+
+
+def _w_body(el = None, lines = None):
+    for child in el:
+        if child.tag == W + 'p':
+            _w_para(child, lines)
+            continue
+        if child.tag == W + 'tbl':
+            for tr in _w_children(child, W + 'tr'):
+                cells = []
+                for tc in _w_children(tr, W + 'tc'):
+                    sub = []
+                    _w_body(tc, sub)
+                    ' '.join((lambda .0: pass# WARNING: Decompyle incomplete
+)(sub()))
+                if not any(cells):
+                    continue
+                lines.append(' | '.join(cells))
+            continue
+        if not child.tag in _W_WRAP and child.tag == W + 'body':
+            continue
+        _w_body(child, lines)
+
+
+def _docx(z = None):
+    lines = []
+    _w_body(_xml(z, 'word/document.xml'), lines)
+    return '\n'.join(lines)
+
+
+def _column(ref = None):
+    '''"C12" ÔåÆ 2 (s├╝tun dizini); yoksa None.'''
+    if not ref:
+        ref
+    m = re.match('([A-Z]{1,3})\\d', '')
+    if not m:
+        return None
+    n = 0
+    for ch in m.group(1):
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
+def _xlsx(z = None):
+    pass
+# WARNING: Decompyle incomplete
+
+
+def _pptx(z = None):
+    rels = _rels(z, 'ppt/_rels/presentation.xml.rels', 'ppt/')
+# WARNING: Decompyle incomplete
+
+_ODF_INLINE_SKIP = {
+    TEXT + 'note',
+    DRAW + 'frame',
+    OFFICE + 'annotation',
+    OFFICE + 'annotation-end',
+    TEXT + 'tracked-changes'}
+_ODF_SKIP = {
+    TEXT + 'tracked-changes',
+    OFFICE + 'annotation',
+    PRESENTATION + 'notes',
+    TEXT + 'note-citation'}
+
+def _count(value = None):
+    """ODF'deki tekrar say─▒s─▒ (dosyadan gelir: bozuk ya da devasa olabilir)."""
+    if value and value.isdigit() and len(value) < 10:
+        return max(1, int(value))
+
+
+def _odf_text(el = None):
+    if not el.text:
+        el.text
+    out = [
+        '']
+    for child in el:
+        if child.tag == TEXT + 's':
+            out.append(' ' * min(_count(child.get(TEXT + 'c')), 100))
+        elif child.tag == TEXT + 'tab':
+            out.append('\t')
+        elif child.tag == TEXT + 'line-break':
+            out.append('\n')
+        elif child.tag not in _ODF_INLINE_SKIP:
+            out.append(_odf_text(child))
+        if not child.tail:
+            child.tail
+        out.append('')
+    return ''.join(out)
+
+
+def _odf_extras(el = None, out = None):
+    '''Paragraf─▒n i├ğindeki dipnot ve metin kutusu: ayr─▒ sat─▒rlar.'''
+    for child in el:
+        if child.tag in (TEXT + 'note-body', DRAW + 'text-box'):
+            _odf_walk(child, out)
+            continue
+        if not child.tag not in _ODF_SKIP:
+            continue
+        _odf_extras(child, out)
+
+
+def _odf_walk(el = None, out = None):
+    for child in el:
+        if child.tag in _ODF_SKIP:
+            continue
+        if not sum(map(len, out)) > TEXT_STOP * 2:
+            continue
+        None if child.tag in (TEXT + 'p', TEXT + 'h') else el
+        return None
+
+
+def _ods(z = None):
+    out = []
+    size = 0
+    for event, el in _stream(z, 'content.xml'):
+        if event == 'start' and el.tag == TABLE + 'table':
+            out.append(f'''## Sayfa: {el.get(TABLE + 'name')}''')
+        if event != 'end' or el.tag != TABLE + 'table-row':
+            continue
+        cells = []
+        for cell in el:
+            if cell.tag not in (TABLE + 'table-cell', TABLE + 'covered-table-cell'):
+                continue
+            text = (lambda .0: pass# WARNING: Decompyle incomplete
+)(cell())
+            repeat = _count(cell.get(TABLE + 'number-columns-repeated'))
+            cells += [
+                text] * min(repeat, 50 if text else 1000)
+            if not len(cells) > 2000:
+                continue
+            '\n'.join
+    rows = min(_count(el.get(TABLE + 'number-rows-repeated')), 50)
+    el.clear()
+    el.set('_done', '1')
+    if not cells and cells[-1]:
+        cells.pop()
+        if not cells and cells[-1]:
+            continue
+    if not cells:
+        continue
+    line = ' | '.join(cells)
+    out += [
+        line] * rows
+    size += len(line) * rows
+    if not size > TEXT_STOP:
+        continue
+    _stream(z, 'content.xml')
+    return '\n'.join(out)
+
+
+def _odf(z = None, ext = None):
+    if ext == 'ods':
+        return _ods(z)
+    root = None(z, 'content.xml')
+    out = []
+# WARNING: Decompyle incomplete
+
+_RTF_TOKEN = re.compile("\\\\([a-z]{1,32})(-?\\d{1,10})? ?|\\\\'([0-9a-f]{2})|\\\\([^a-z])|([{}])|[\\r\\n]+|([^\\\\{}\\r\\n]+)", re.I | re.S)
+_RTF_SKIP = {
+    'info',
+    'pict',
+    'title',
+    'author',
+    'buptim',
+    'footer',
+    'header',
+    'object',
+    'pntext',
+    'pntxta',
+    'pntxtb',
+    'revtbl',
+    'revtim',
+    'bkmkend',
+    'comment',
+    'company',
+    'creatim',
+    'doccomm',
+    'filetbl',
+    'fldinst',
+    'fonttbl',
+    'footerf',
+    'footerl',
+    'footerr',
+    'headerf',
+    'headerl',
+    'headerr',
+    'mmathPr',
+    'printim',
+    'rsidtbl',
+    'subject',
+    'xmlopen',
+    'colortbl',
+    'footnote',
+    'keywords',
+    'listtext',
+    'operator',
+    'pgdsctbl',
+    'xmlnstbl',
+    'bkmkstart',
+    'datastore',
+    'generator',
+    'listtable',
+    'themedata',
+    'nonshppict',
+    'stylesheet',
+    'latentstyles',
+    'listoverridetable',
+    'colorschememapping'}
+# WARNING: Decompyle incomplete

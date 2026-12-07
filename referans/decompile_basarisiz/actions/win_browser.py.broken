@@ -1,0 +1,68 @@
+# Decompiled with PyLingual (https://pylingual.io)
+# Internal filename: 'jarvis\\actions\\win_browser.py'
+# Bytecode version: 3.12.0rc2 (3531)
+# Source timestamp: 1970-01-01 00:00:00 UTC (0)
+
+"""Tarayıcı kontrolü (Windows): Mac\'teki browser.py ile aynı eylemler ve cevaplar; `open` yerine varsayılan\ntarayıcı (os.startfile → ShellExecute). YouTube\'da ilk videoyu bulan işlev platformdan bağımsız, Mac dosyasından.\n\nGüvenlik: modelden gelen adres yalnızca http(s) ise açılır; `file:`, `ms-settings:` ya da bir .exe yolu\nShellExecute\'a hiç verilmez.\n"""
+from __future__ import annotations
+import os
+import urllib.parse
+from ..log import log
+def _open(url: str) -> str | None:
+    """Adresi varsayılan tarayıcıda açar; olmazsa hata metni döner."""
+    if not url.startswith(('http://', 'https://')):
+        return 'Yalnızca web adresleri açılabilir.'
+    else:
+        try:
+            os.startfile(url)
+        except OSError as exc:
+            return f'Tarayıcı açılamadı: {exc}'
+def _pause_playing() -> None:
+    # irreducible cflow, using cdg fallback
+    """YouTube her istekte yeni sekmede açılır (sekmeyi yeniden kullanmanın yolu yok): önce çalan her şey (önceki\n    YouTube sekmesi, Spotify) Windows\'un medya oturumlarıyla duraklatılır, sesler üst üste binmesin (Windows formu,\n    W5 C). Model YouTube\'u çoğunlukla browser_control(play_youtube) ile açar (base.md); play_media da buraya gelir."""
+    # ***<module>._pause_playing: Failure: Compilation Error
+    from .win_media import _session
+    paused = _session('pause')
+    if isinstance(paused, dict) and paused.get('playing'):
+            log('youtube: önce çalan duraklatıldı:', paused.get('playing'))
+                except Exception as exc:
+                        log('youtube: önce çalan duraklatılamadı:', exc)
+                            pass
+                                pass
+def _first_video(query: str) -> str | None:
+    from .browser import _find_first_youtube_video
+    return _find_first_youtube_video(query)
+def browser_control(action: str, url: str | None=None, query: str | None=None) -> str:
+    if action == 'open_url':
+        if not url:
+            return 'URL belirtilmedi.'
+        else:
+            if '://' in url and (not url.startswith(('http://', 'https://'))):
+                return 'Yalnızca web adresleri açılabilir (dosya ya da uygulama değil).'
+            else:
+                if not url.startswith(('http://', 'https://')):
+                    url = 'https://' + url
+                return _open(url) or f'Açıldı: {url}'
+    else:
+        if action == 'search':
+            if not query:
+                return 'Arama sorgusu belirtilmedi.'
+            else:
+                return _open(f'https://www.google.com/search?q={urllib.parse.quote(query)}') or f'\'{query}\' için arama açıldı.'
+        else:
+            if action in ['play_youtube', 'youtube_play', 'play_music']:
+                if not query:
+                    return 'YouTube için arama sorgusu belirtilmedi.'
+                else:
+                    results = f'https://www.youtube.com/results?search_query={urllib.parse.quote(query)}'
+                    try:
+                        video_id = _first_video(query)
+                    except Exception as exc:
+                        return _open(results) or f'YouTube ilk sonucu alınamadı ({exc}). Arama sonuçları açıldı: {query}'
+                    if not video_id:
+                        return _open(results) or f'YouTube\'da doğrudan video bulunamadı. Arama sonuçları açıldı: {query}'
+                    else:
+                        _pause_playing()
+                        return _open(f'https://www.youtube.com/watch?v={video_id}&autoplay=1') or f'YouTube\'da oynatılıyor: {query}'
+            else:
+                return f'Bilinmeyen eylem: {action}'

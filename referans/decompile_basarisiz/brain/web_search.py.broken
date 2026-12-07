@@ -1,0 +1,329 @@
+# Decompiled with PyLingual (https://pylingual.io)
+# Internal filename: 'jarvis\\brain\\web_search.py'
+# Bytecode version: 3.12.0rc2 (3531)
+# Source timestamp: 1970-01-01 00:00:00 UTC (0)
+
+"""İnternet araması (web_search aracı): ana Gemini Live oturumunun yanında, arkada.\n\nÜcretsiz anahtarlarda ana modele (3.8) Google araması verilince oturum 1011 \"exceeded your current quota\" ile kapanıyor\n(4 ve 6 Ekim 2026 ölçümleri; Google\'ın fiyat sayfası ücretsizde \"Supported\" dese de çalışmıyor): ana oturumda arama\nyok. Ana model web_search aracını çağırınca soru burada arkada aratılır, sonuç araç sonucu olarak döner; cevabı ana\nmodel kendi sesi ve karakteriyle söyler. Eski tek yol (2.5 native audio oturumu) ses modeli en erken 17 Kasım 2026\'da\nkapandığında gidiyor; 2.5 modelleri 18 Eylül\'den beri yeni anahtarlara kapalı. Bu yüzden üç yol sırayla denenir:\n  1. FLASH: REST generateContent, gemini-2.5-flash + Google araması, düşünmesiz (birkaç sn). Ücretsizde modelin kendi\n     günlük hakkını kullanır (Google\'ın örneği: günde 20); 2.5\'i önceden kullanmamış anahtarda 404.\n  2. NATIVE: yedek ses modelinin kısa oturumu (7-15 sn). Yedek bu anahtarda yoksa atlanır (models.backup_gone).\n  3. LIVE: ana canlı model (3.8), kısa oturumda kendi Google aramasıyla; son çare. Ücretsiz anahtarda çoğunlukla kota\n     hatası verir (aramanın ücretsiz hakkı 0): o zaman bu anahtarda bir gün denenmez, \"kullanılamıyor\" sayılır.\nÇalışmayan yol bir süre atlanır (model yok: 1 gün, kota: 15 dk); kayıt anahtarın parmak iziyle tutulur, anahtar\ndeğişince silinir. Süre dolması ve ağ hatası atlanmaz. Anahtar ya da hesap sorunu (geçersiz anahtar, erişim kapalı, kredi bitti,\nbölge) sırayı durdurur: öteki yollar da aynı projede. Aramanın tamamı en çok BUDGET sn. Ücretsiz projelerde aynı anda\naçık Live oturumu sayısı sınırlı (ana konuşma da biri): aynı anda en fazla bir arama oturumu (NATIVE ya da LIVE) açılır;\nREST (FLASH) aramaları birbirini beklemez (\"dolar ve euro kaç?\" aynı anda iki arama olabiliyor).\n\nAraç iş parçacığında çalışır (gemini_live._run_tool); her yol ayrı bir iş parçacığında, kendi kısa olay döngüsüyle\ndenenir ve en geç süresi dolunca dönülür (bağlantının kapanışı ya da takılan bir DNS sorgusu arkada biter). Hiçbir hata\ndışarı taşmaz: başarısızlıkta modelin kullanıcıya aktaracağı kısa bir \"Hata: …\" metni döner (sohbette kırmızı satır).\n"""
+from __future__ import annotations
+global _skip_print
+import asyncio
+import concurrent.futures
+import datetime as dt
+import re
+import threading
+import time
+from .. import settings
+from ..log import log
+from . import models
+FLASH, NATIVE, LIVE = ('FLASH', 'NATIVE', 'LIVE')
+ROUTES = (FLASH, NATIVE, LIVE)
+MODELS = {FLASH: 'models/gemini-2.5-flash', NATIVE: models.BACKUP, LIVE: models.PRIMARY}
+LIMITS = {FLASH: 10.0, NATIVE: 20.0, LIVE: 20.0}
+BUDGET = 30.0
+GONE_SKIP = 86400.0
+QUOTA_SKIP = 900.0
+LIVE_QUOTA_SKIP = 86400.0
+MAX_CHARS = 700
+TAIL = 0.4
+GONE, QUOTA, KEY, OTHER = ('GONE', 'QUOTA', 'KEY', 'OTHER')
+INSTRUCTION = 'Sen bir arama yardımcısısın. Her soruyu Google aramasıyla yanıtla. Yalnızca bulduğun bilgiyi olabildiğince kısa, en fazla iki cümleyle, Türkçe söyle; tarihleri, skorları ve sayıları ver. Doğrudan bilgiyle başla: \"arama sonuçlarına göre\" gibi giriş, kaynak ya da site adı, selam, yorum, uyarı ve soru ekleme. Bulamazsan yalnızca \"Bulamadım.\" de. Bugünün tarihi ve saati: {now}.'
+NO_QUERY = 'Aranacak bir soru verilmedi. Kullanıcıya ne aramak istediğini sor.'
+EMPTY = 'Arama sonuç vermedi. Kullanıcıya bunu kısaca söyle; tahmin yürütme.'
+FAILED = 'Hata: internet araması şu an yapılamadı ({why}). Kullanıcıya bunu kısaca söyle; tahmin yürütme, bilgi uydurma.'
+QUOTA_TEXT = 'Hata: internet aramasının Google\'daki ücretsiz kullanım hakkı şimdilik doldu. Kullanıcıya bunu kısaca söyle; tahmin yürütme, bilgi uydurma.'
+UNAVAILABLE = 'Hata: internet araması bu Gemini anahtarında kullanılamıyor. Kullanıcıya bunu kısaca söyle; tahmin yürütme, bilgi uydurma.'
+KEY_WHY = {'key': 'Gemini API anahtarı geçersiz', 'denied': 'Google bu anahtarın Gemini erişimini kapatmış', 'credits': 'bu anahtarın Google projesinin ön ödemeli kredisi bitmiş', 'region': "Google, bağlandığın bölgeden Gemini'ye izin vermiyor"}
+_CONTROL = re.compile('<\\s*ctrl\\d+\\s*>|\\bctrl\\d+\\b', re.I)
+_THOUGHT = re.compile('^\\s*(\\w+\\{[^}]*\\}\\s*)?\\**thought\\b', re.I)
+_CITES = re.compile('\\[\\d+(?:\\s*,\\s*\\d+)*]')
+_STYLE = re.compile('\\*\\*|__|`')
+_BULLET = re.compile('^\\s*(#+|[*\\-•])\\s+', re.M)
+_BEFORE_PUNCT = re.compile(' ([,.!?…;:])')
+_QUOTA = re.compile('quota|exhausted|rate.?limit|billing', re.I)
+_SERVER = re.compile('\\b10(11|13)\\b|internal error|unavailable|overloaded|\\b50[03]\\b', re.I)
+_SSL = re.compile('\\bssl\\b|ssl\\w*error|certificate', re.I)
+_UNREACHED = re.compile('opening handshake|bağlantı kurulamadı|timed out|timeout|connection reset|reset by peer|did not receive a valid http|rejected websocket|server disconnected', re.I)
+_OFFLINE = re.compile('getaddrinfo|nodename|name or service|network is unreachable|no route to host|connection refused|\\b1006\\b', re.I)
+_HTTP_REJECT = re.compile('rejected websocket connection: http (\\d{3})', re.I)
+_skip: dict[str, tuple[float, str]] = {}
+_skip_print = ''
+_skip_lock = threading.Lock()
+_live_slot = threading.BoundedSemaphore(1)
+_handoff = threading.local()
+class _Slot:
+    """Tutulan arama yuvası, bir kez bırakılır. Oturumun iş parçacığı devraldıysa (taken) oturum kapanınca o bırakır."""
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._held = True
+        self.taken = False
+    def free(self) -> None:
+        with self._lock:
+            if not self._held:
+                return
+            else:
+                self._held = False
+        _live_slot.release()
+class Failed(Exception):
+    """Yol olmadı: neden (GONE, QUOTA, KEY, OTHER), kullanıcıya söylenecek kısa açıklama, ayrıntı (günlüğe)."""
+    def __init__(self, kind: str, why: str, detail: str='', missing: bool=False, late: bool=False) -> None:
+        super().__init__(detail or why)
+        self.kind, self.why = (kind, why)
+        self.missing = missing
+        self.late = late
+class _Garbled(Exception):
+    """Dökümde düşünce metni var: sonuç kullanılamaz."""
+def _clock() -> float:
+    """Atlama süreleri duvar saatiyle: macOS\'ta monotonic saat uykuda durur (b4fe0aa)."""
+    return time.time()
+def search(query: str) -> str:
+    """Soruyu arar; ana modele gidecek metni döner (başarısızsa kullanıcıya ne söyleneceği). Asla istisna fırlatmaz."""
+    query = ' '.join(str(query or '').split())
+    if not query:
+        return NO_QUERY
+    else:
+        key = settings.get_secret('gemini')
+        if not key:
+            return FAILED.format(why='Gemini API anahtarı yok')
+        else:
+            began = time.monotonic()
+            fails = []
+            for route in _order(key, fails):
+                left = BUDGET - (time.monotonic() - began)
+                if left < 1.0:
+                    break
+                else:
+                    at = time.monotonic()
+                    try:
+                        text = _try(route, key, query, min(LIMITS[route], left))
+                    except Failed as exc:
+                        fail = exc
+                    except Exception as exc:
+                        fail = Failed(OTHER, 'beklenmeyen bir sorun çıktı', f'{type(exc).__name__}: {exc}')
+                    else:
+                        log(f'arama: {route} {time.monotonic() - at:.1f} sn · {len(text)} harf')
+                        if text:
+                            return f'İnternet araması sonucu: {text}'
+                        else:
+                            return EMPTY
+                    detail = models.hide_auth(str(fail).replace(key, '…'))[:120]
+                    log(f'arama: {route} ' + (f'süre doldu ({detail})' if fail.late else f'olmadı ({fail.kind} · {detail})'))
+                    fails.append(_remember(route, key, fail))
+                    if fail.kind == KEY:
+                        break
+            elapsed = time.monotonic() - began
+            log(f"arama: başarısız, {elapsed:.1f} sn ({', '.join((f.kind for f in fails)) or 'yol yok'})")
+            return verdict(fails, elapsed)
+def _order(key: str, skipped: list[Failed]) -> list[str]:
+    """Denenecek yollar; atlananlar nedenleriyle skipped\'e eklenir. Anahtar değişince atlama kaydı silinir."""
+    global _skip_print
+    fp, now = (models.fingerprint(key), _clock())
+    routes = []
+    with _skip_lock:
+        if _skip_print != fp:
+            _skip.clear()
+            _skip_print = fp
+        for route in ROUTES:
+            held = _skip.get(route)
+            if route == NATIVE and models.backup_gone(key):
+                skipped.append(Failed(GONE, ''))
+            else:
+                if held and held[0] > now:
+                    skipped.append(Failed(held[1], ''))
+                else:
+                    routes.append(route)
+    return routes
+def _remember(route: str, key: str, fail: Failed) -> Failed:
+    """Olmayan yolu bir süre atla; sonuçta sayılacak hâliyle döner. 3.8\'in arama kotası \"bu anahtarda yok\" sayılır:\n    ücretsiz anahtarda hakkı hiç yok, \"şimdilik doldu\" demek yanlış olur."""
+    # ***<module>._remember: Failure: Different control flow
+    if route == NATIVE and fail.missing:
+            models.mark_backup_gone(key)
+    if fail.kind == QUOTA and route == LIVE:
+        fail.kind = GONE
+        hold = LIVE_QUOTA_SKIP
+    else:
+        hold = {GONE: GONE_SKIP, QUOTA: QUOTA_SKIP}.get(fail.kind, 0.0)
+    if hold:
+        with _skip_lock:
+            if _skip_print == models.fingerprint(key):
+                _skip[route] = (_clock() + hold, fail.kind)
+        return fail
+def verdict(fails: list[Failed], elapsed: float=0.0) -> str:
+    """Hiçbir yol sonuç vermedi: ana modele ne söyleneceği."""
+    # ***<module>.verdict: Failure: Compilation Error
+    kinds = [f.kind for f in fails]
+    if KEY in kinds:
+        return FAILED.format(why=next((f.why for f in fails if f.kind == KEY)))
+    else:
+        if QUOTA in kinds:
+            return QUOTA_TEXT
+        else:
+            if kinds and all((k == GONE for k in kinds)):
+                return UNAVAILABLE
+            else:
+                why = next((f.why for f in fails if f.kind == OTHER and (not f.late) and (f.why and f.900.0)), '')
+                if not why and any((f.late for f in fails)):
+                        why = f'arama {max(1, round(elapsed))} saniyede bitmedi'
+                return FAILED.format(why=why or 'beklenmeyen bir sorun çıktı')
+def reset() -> None:
+    """Test: atlama kaydı silinir."""
+    global _skip_print
+    with _skip_lock:
+        _skip.clear()
+        _skip_print = ''
+def _try(route: str, key: str, query: str, limit: float) -> str:
+    """Bir yolu dener: metin (boş olabilir) ya da Failed. Live yolları sırayla (_live_slot); sıra gelmezse süre dolmuş\n    sayılır (atlanmaz)."""
+    if route == FLASH:
+        return _attempt(route, key, query, limit)
+    else:
+        deadline = time.monotonic() + limit
+        if not _live_slot.acquire(timeout=limit):
+            raise Failed(OTHER, '', 'arama sırası gelmedi', late=True)
+        else:
+            slot = _Slot()
+            _handoff.slot = slot
+            try:
+                return _attempt(route, key, query, max(0.0, deadline - time.monotonic()))
+            finally:
+                _handoff.slot = None
+                if not slot.taken:
+                    slot.free()
+def _attempt(route: str, key: str, query: str, limit: float) -> str:
+    try:
+        return _runner(route, key, query, limit)
+    except Failed:
+        raise
+    except (TimeoutError, asyncio.TimeoutError, concurrent.futures.TimeoutError) as exc:
+        raise Failed(OTHER, '', f'{limit:.0f} sn', late=True) from exc
+    except Exception as exc:
+        kind, why, missing = classify(exc)
+        raise Failed(kind, why, f'{type(exc).__name__}: {exc}', missing=missing) from exc
+def classify(exc: BaseException) -> tuple[str, str, bool]:
+    """Google\'ın hatası ya da Live kapanışının gerekçesi → (neden, kısa açıklama, model bu anahtarda hiç yok mu)."""
+    message = models.hide_auth(f'{type(exc).__name__} {exc}')
+    code = getattr(exc, 'code', None)
+    if not isinstance(code, int) or isinstance(code, bool):
+        http = _HTTP_REJECT.search(message)
+        code = int(http.group(1)) if http else 0
+    problem = models.account_problem(message)
+    if problem:
+        return (KEY, KEY_WHY[problem], False)
+    else:
+        if code == 429 or _QUOTA.search(message):
+            return (QUOTA, 'kota', False)
+        else:
+            if models.gone(message) or code == 404:
+                return (GONE, 'model yok', True)
+            else:
+                if code == 403 or (code == 400 and 'not supported' in message.lower()):
+                    return (GONE, 'bu anahtarda yok', False)
+                else:
+                    if isinstance(exc, _Garbled):
+                        return (OTHER, 'arama sonucu okunamadı', False)
+                    else:
+                        if 500 <= code < 600 or _SERVER.search(message):
+                            return (OTHER, 'Google\'ın arama hizmeti şu an yanıt vermiyor', False)
+                        else:
+                            if _SSL.search(message):
+                                return (OTHER, 'Google\'la güvenli bağlantı (SSL) kurulamadı', False)
+                            else:
+                                if _UNREACHED.search(message):
+                                    return (OTHER, 'Google\'ın arama hizmetine bağlanılamadı', False)
+                                else:
+                                    if isinstance(exc, OSError) or _OFFLINE.search(message):
+                                        return (OTHER, 'internete bağlanılamadı', False)
+                                    else:
+                                        return (OTHER, 'beklenmeyen bir sorun çıktı', False)
+def tidy(text: str) -> str:
+    """Cevabın biçimi atılır: kaynak imleri ([1]), kalın yazı, başlık ve madde işaretleri, kontrol simgeleri\n    (<ctrl46>); boşluklar düzelir, en çok MAX_CHARS harf."""
+    text = _BULLET.sub('', _STYLE.sub('', _CITES.sub('', str(text or ''))))
+    text = ''.join((ch for ch in _CONTROL.sub(' ', text) if ch == '\n' or ord(ch) >= 32))
+    return _BEFORE_PUNCT.sub('\\1', ' '.join(text.split())).strip()[:MAX_CHARS]
+def rest_text(response) -> str:
+    """REST yanıtı → metin; düşünce parçaları atlanır. İstek engellendiyse (aday yok) boş."""
+    candidates = getattr(response, 'candidates', None) or []
+    if not candidates:
+        return ''
+    else:
+        parts = getattr(getattr(candidates[0], 'content', None), 'parts', None) or []
+        return tidy(''.join((p.text for p in parts if getattr(p, 'text', None) and (not getattr(p, 'thought', None)))))
+def _now() -> str:
+    return f'{dt.datetime.now():%d.%m.%Y %H:%M}'
+def _run_route(route: str, key: str, query: str, limit: float) -> str:
+    """Yolu ayrı bir iş parçacığında, kendi olay döngüsünde dener; sonucu en geç `limit` sn bekler (geçerse\n    TimeoutError). Süre dolunca deneme iptal edilir ama kapanışı beklenmez: yarı kopuk ağda websockets bağlantıyı\n    kapatırken 10 sn\'ye kadar, asyncio.run takılan bir DNS sorgusunu dakikalarca bekleyebiliyor. Bunlar arkada biter.\n    Live yolunun yuvasını (_Slot) oturumun iş parçacığı devralır, oturum kapanınca bırakır; asyncio.run\'ın kapanışı\n    beklenmez (yuva o zamana dek tutulunca takılan iki aramadan sonra üçüncüsü hiç denenmeden \"sırası gelmedi\" diye\n    düşüyordu; 12 Ekim, Windows incelemesi)."""
+    slot = getattr(_handoff, 'slot', None) if route != FLASH else None
+    if slot is not None:
+        slot.taken, _handoff.slot = (True, None)
+    done = concurrent.futures.Future()
+    ask = _ask_rest if route == FLASH else _ask_live
+    async def main() -> None:
+        # irreducible cflow, using cdg fallback
+        try:
+            text = await asyncio.wait_for(ask(MODELS[route], key, query), limit)
+        except Exception as exc:
+            if not done.done():
+                done.set_exception(exc)
+        else:
+            if not done.done():
+                done.set_result(text)
+        finally:
+            if slot is not None:
+                slot.free()
+    def work() -> None:
+        try:
+            asyncio.run(main())
+        except BaseException as exc:
+            if not done.done():
+                done.set_exception(RuntimeError(f'{type(exc).__name__}: {exc}'))
+        finally:
+            if slot is not None:
+                slot.free()
+    try:
+        threading.Thread(target=work, name=f'internet araması {route}', daemon=True).start()
+    except BaseException:
+        if slot is not None:
+            slot.free()
+        raise
+    return done.result(limit)
+_runner = _run_route
+async def _ask_rest(model: str, key: str, query: str) -> str:
+    from google import genai
+    from google.genai import types
+    client = genai.Client(api_key=key, http_options=models.http_options('v1beta', int((LIMITS[FLASH] + 5) * 1000)))
+    config = types.GenerateContentConfig(system_instruction=INSTRUCTION.format(now=_now()), tools=[types.Tool(google_search=types.GoogleSearch())], thinking_config=types.ThinkingConfig(thinking_budget=0), max_output_tokens=400)
+    async with client.aio as aio:
+        response = await aio.models.generate_content(model=model, contents=query, config=config)
+    return rest_text(response)
+async def _ask_live(model: str, key: str, query: str) -> str:
+    # irreducible cflow, using cdg fallback
+    """Kısa Live oturumu: soru yazıyla gider, ses atılır, yalnızca sesin yazıya dökümü alınır."""
+    # ***<module>._ask_live: Failure: Compilation Error
+    from google import genai
+    from google.genai import types
+    client = genai.Client(api_key=key, http_options=models.http_options('v1alpha'))
+    config = types.LiveConnectConfig(response_modalities=['AUDIO'], output_audio_transcription={}, system_instruction=INSTRUCTION.format(now=_now()), tools=[types.Tool(google_search=types.GoogleSearch())])
+    said = []
+        async with client.aio.live.connect(model=model, config=config) as session:
+            await session.send_client_content(turns={'role': 'user', 'parts': [{'text': query}]}, turn_complete=True)
+            replies = session.receive()
+            end = None
+                wait = None if end is None else max(0.0, end - time.monotonic())
+                    response = await asyncio.wait_for(anext(replies), wait)
+                        sc = response.server_content
+                        if not sc:
+                            continue
+                        else:
+                            if sc.output_transcription and sc.output_transcription.text:
+                                    said.append(sc.output_transcription.text)
+                            if sc.turn_complete:
+                                break
+                            if sc.generation_complete and end is None:
+                                    end = time.monotonic() + TAIL
+                        text = tidy(''.join(said))
+                        if _THOUGHT.search(text):
+                            raise _Garbled('döküm düşünce metni içeriyor')
+                        else:
+                            return text
+                        except (StopAsyncIteration, asyncio.TimeoutError):
+                                pass
+            except TimeoutError as exc:
+                    raise ConnectionError(f'bağlantı kurulamadı ({exc})') from exc

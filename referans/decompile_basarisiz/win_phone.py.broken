@@ -1,0 +1,126 @@
+# Decompiled with PyLingual (https://pylingual.io)
+# Internal filename: 'jarvis\\win_phone.py'
+# Bytecode version: 3.12.0rc2 (3531)
+# Source timestamp: 1970-01-01 00:00:00 UTC (0)
+
+"""Telefon bağlantısı (Windows): phone.py\'nin Mac\'e özgü parçalarının karşılıkları.\n\nWindows\'ta telefon bağlantısı yalnızca aynı Wi-Fi\'da (Alp, 13 ve 19 Ekim 2026; WINDOWS.md W5). Telefondaki ALPAI\nuygulaması (iPhone; Android da aynı protokolü konuşur) QR\'la eşleşir. Cloudflare tüneli (evin dışından bağlanma)\nWindows\'ta yok: cloudflared pakette değil.\n- Bonjour: Mac\'te /usr/bin/dns-sd; burada python-zeroconf. iPhone uygulaması bilgisayarı aynı Wi-Fi\'da böyle bulur\n  (_jarvis._tcp; TXT\'de anahtar kimliği, adres ve bağlantı noktası, Mac\'teki gibi).\n- Bilgisayarın adı: Mac\'te scutil; burada Windows\'taki ad.\n- Ağ profili: Wi-Fi Windows\'ta \"Ortak (Genel)\" sayılıyorsa güvenlik duvarı gelen bağlantıyı engeller; ekranda\n  söylenir, adımlar TELEFON sekmesinde (salt okunur, hiçbir ayar değiştirilmez).\n- Güvenlik duvarı: kurulum (scripts/jarvis_win.iss) yalnızca özel ağ için gelen bağlantı kuralı ekler; JARVIS\'in kendi\n  güncellemesi sessiz kurulduğu için sormaz. Kural yoksa TELEFON sekmesindeki düğme aynı işi yapar (allow_firewall).\n  İkisi de Windows\'un yönetici onayını (UAC) ister; JARVIS kendisi yönetici olmadan çalışır.\n"""
+from __future__ import annotations
+import ctypes
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from . import paths
+from .log import log
+_CREATE_NO_WINDOW = 134217728
+FIREWALL_RULE = 'JARVIS V4 telefon'
+def rule_name() -> str:
+    deneme = Path(sys.executable).parent.name.endswith('-Deneme')
+    return FIREWALL_RULE + ('-Deneme' if deneme else '')
+def _netsh() -> str:
+    return str(Path(os.environ.get('SystemRoot', 'C:\\Windows')) / 'System32' / 'netsh.exe')
+_FIREWALL_PS = '$e = \'EXE\'; $r = @(Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -and [Environment]::ExpandEnvironmentVariables($_.Program) -ieq $e } | Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -eq \'True\' -and $_.Direction -eq \'Inbound\' }); $o = foreach ($p in \'Private\', \'Public\', \'Domain\') { $m = @($r | Where-Object { \"$($_.Profile)\" -match \"$p|Any\" }); @($m | Where-Object { $_.Action -eq \'Allow\' }).Count; @($m | Where-Object { $_.Action -eq \'Block\' }).Count }; $o -join \' \''
+_PROFILES = ('Private', 'Public', 'Domain')
+def firewall_state() -> dict[str, bool] | None:
+    # irreducible cflow, using cdg fallback
+    """Profil başına: JARVIS\'e gelen bağlantı izni var ve engelleyen kural yok mu (okumak yönetici istemez). None:\n    bilinmiyor ya da kaynaktan çalışıyor (geliştirmede soket asıl Python sürecinde açılır; kural ona yazılmaz)."""
+    # ***<module>.firewall_state: Failure: Compilation Error
+    if not paths.FROZEN:
+        return
+    else:
+        script = _FIREWALL_PS.replace('EXE', sys.executable.replace('\'', '\'\''))
+    done = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', script], capture_output=True, timeout=20, creationflags=_CREATE_NO_WINDOW)
+    n = [int(x) for x in done.stdout.decode('utf-8', 'replace').split()[(-6):]]
+    if len(n) != 6:
+        return
+        x = {p: n[2 * i] > 0 and n[2 * i + 1] == 0 for i, p in enumerate(_PROFILES)}
+        except (OSError, subprocess.SubprocessError, ValueError):
+                return
+def firewall_ready(category: str='Private') -> bool | None:
+    """Bu ağ profilinde (network_category: Private | Public | DomainAuthenticated; bilinmiyorsa Private) telefon\n    JARVIS\'e bağlanabilir mi. None: bilinmiyor."""
+    state = firewall_state()
+    if state is None:
+        return
+    else:
+        return state.get({'Public': 'Public', 'DomainAuthenticated': 'Domain'}.get(category, 'Private'), False)
+def allow_firewall(ports: str) -> bool:
+    """Yalnızca özel ağda, yalnızca bu programa gelen bağlantı izni: telefonun bağlanacağı TCP bağlantı noktaları ve\n    Bonjour (mDNS, UDP 5353). Önce bu programın eski gelen kuralları silinir: Windows\'un kendi izin penceresinde\n    İptal\'e basılınca oluşan engel kuralı izni bastırırdı. Windows yönetici onayı (UAC) sorar; JARVIS\'in kendisi\n    yönetici olmadan çalışır. Onaylanıp kural görününce True."""
+    if not paths.FROZEN:
+        log('telefon: güvenlik duvarı izni yalnızca kurulu JARVIS\'te eklenir (kaynaktan çalışıyor)')
+        return False
+    else:
+        exe, name, netsh = (sys.executable, rule_name(), _netsh())
+        rule = f'\"{netsh}\" advfirewall firewall add rule name=\"{name}\" dir=in action=allow program=\"{exe}\" enable=yes profile=private'
+        inner = f'\"{netsh}\" advfirewall firewall delete rule name=all dir=in program=\"{exe}\" & {rule} protocol=TCP localport={ports} & {rule} protocol=UDP localport=5353'
+        params = f'/s /c \"{inner}\"'
+        cmd = str(Path(os.environ.get('SystemRoot', 'C:\\Windows')) / 'System32' / 'cmd.exe')
+        shell = ctypes.windll.shell32.ShellExecuteW
+        shell.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_int]
+        shell.restype = ctypes.c_void_p
+        code = shell(None, 'runas', cmd, params, None, 0) or 0
+        if code <= 32:
+            log('telefon: güvenlik duvarı izni verilmedi (UAC)', code)
+            return False
+        else:
+            for _ in range(6):
+                time.sleep(1.0)
+                if firewall_ready():
+                    log('telefon: güvenlik duvarı kuralı eklendi (özel ağ)')
+                    return True
+            log('telefon: güvenlik duvarı kuralı görünmedi')
+            return False
+def open_network_settings() -> None:
+    """Windows Ayarları › Ağ ve İnternet: en üstteki bağlı ağın Özellikler\'inden profil türü değişir (Alp yapar)."""
+    try:
+        os.startfile('ms-settings:network-status')
+    except OSError as exc:
+        log('telefon: ağ ayarları açılamadı:', exc)
+    else:
+        return
+def computer_name() -> str:
+    """Windows\'taki bilgisayar adı (Ayarlar › Sistem › Hakkında), iPhone\'da böyle görünür."""
+    return (socket.gethostname() or 'JARVIS')[:60]
+def network_category(ip: str) -> str:
+    """Bu adresin bağlı olduğu ağın Windows\'taki profili: Public | Private | DomainAuthenticated | \"\" (bilinmiyor)."""
+    if not ip or ip.startswith('127.'):
+        return ''
+    else:
+        script = f'$i = (Get-NetIPAddress -IPAddress \'{ip}\' -ErrorAction SilentlyContinue).InterfaceIndex; if ($i) {{ (Get-NetConnectionProfile -InterfaceIndex $i -ErrorAction SilentlyContinue).NetworkCategory }}'
+        try:
+            done = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', script], capture_output=True, timeout=8, creationflags=_CREATE_NO_WINDOW)
+            return done.stdout.decode('utf-8', 'replace').strip().splitlines()[0].strip() if done.stdout.strip() else ''
+        except (OSError, subprocess.SubprocessError, IndexError):
+            return ''
+class Advert:
+    """Bonjour duyurusu (python-zeroconf). start ve stop aynı nesneyle; hata uygulamayı durdurmaz."""
+    def __init__(self) -> None:
+        self._zc = None
+        self._info = None
+    def start(self, service: str, name: str, ip: str, port: int, txt: dict[str, str]) -> None:
+        try:
+            from zeroconf import IPVersion, ServiceInfo, Zeroconf
+            kind = f'{service}.local.'
+            host = ''.join((ch if ch.isalnum() or ch == '-' else '-' for ch in name)).strip('-') or 'jarvis'
+            info = ServiceInfo(kind, f'{name}.{kind}', addresses=[socket.inet_aton(ip)], port=port, properties=txt, server=f'{host}.local.')
+            zc = Zeroconf(interfaces=[ip], ip_version=IPVersion.V4Only)
+            zc.register_service(info, allow_name_change=True)
+            self._zc, self._info = (zc, info)
+        except Exception as exc:
+            log('telefon: Bonjour duyurusu açılamadı:', exc)
+            self.stop()
+    def stop(self) -> None:
+        zc, info, self._zc, self._info = (self._zc, self._info, None, None)
+        if zc is None:
+            return
+        else:
+            try:
+                if info is not None:
+                    zc.unregister_service(info)
+            except Exception:
+                pass
+            try:
+                zc.close()
+            except Exception:
+                return None
