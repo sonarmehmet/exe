@@ -131,11 +131,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S015 | gunes_enerjisi_tasarimi | PV panel sayısı, invertör, üretim tahmini, geri ödeme | BİTTİ |
 | S016 | isi_pompasi_secimi | Kapasite, COP, tampon tankı, işletme maliyeti | BİTTİ |
 | S017 | kazan_baca_hesabi | Baca çapı, çekiş, yakma havası, kazan dairesi havalandırma | BİTTİ |
-| S018 | yapi_statik_on_boyut | Kiriş, kolon, döşeme ön boyutlandırma | BOŞ |
-| S019 | betonarme_donati_hesabi | Eğilme donatısı, etriye, paspayı, donatı listesi | BOŞ |
-| S020 | celik_baglanti_hesabi | Cıvatalı ve kaynaklı birleşim, bağlantı levhası | BOŞ |
-| S021 | zemin_temel_on_hesap | Taşıma gücü, oturma, temel boyutu ön hesabı | BOŞ |
-| S022 | mimari_alan_imar_hesabi | TAKS, KAKS, brüt/net alan, otopark sayısı | BOŞ |
+| S018 | yapi_statik_on_boyut | Kiriş, kolon, döşeme ön boyutlandırma | ALINDI (Claude geliştirici hesabı) |
+| S019 | betonarme_donati_hesabi | Eğilme donatısı, etriye, paspayı, donatı listesi | ALINDI (Claude geliştirici hesabı) |
+| S020 | celik_baglanti_hesabi | Cıvatalı ve kaynaklı birleşim, bağlantı levhası | ALINDI (Claude geliştirici hesabı) |
+| S021 | zemin_temel_on_hesap | Taşıma gücü, oturma, temel boyutu ön hesabı | ALINDI (Claude geliştirici hesabı) |
+| S022 | mimari_alan_imar_hesabi | TAKS, KAKS, brüt/net alan, otopark sayısı | ALINDI (Claude geliştirici hesabı) |
 | S023 | enerji_verimliligi_hesabi | Bina enerji ihtiyacı, sınıf tahmini, iyileştirme önerisi | BOŞ |
 | S024 | fan_kanal_secimi | Fan seçimi, kanal basınç kaybı, çalışma noktası | BOŞ |
 | S025 | pompa_egrisi_calisma_noktasi | Pompa ve sistem eğrisi kesişimi, paralel/seri pompa | BOŞ |
