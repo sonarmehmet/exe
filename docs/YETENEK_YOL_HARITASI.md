@@ -141,16 +141,16 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S025 | pompa_egrisi_calisma_noktasi | Pompa ve sistem eğrisi kesişimi, paralel/seri pompa | BİTTİ |
 | S026 | esanjor_hesabi | LMTD, NTU, plakalı eşanjör alanı, kapasite | BİTTİ |
 | S027 | buhar_termodinamik_tablo | Doymuş/kızgın buhar özellikleri, entalpi, kazan verimi | BİTTİ |
-| S028 | soguk_hava_deposu_hesabi | Soğutma yükü, evaporatör, kompresör ön seçimi | BOŞ |
-| S029 | hidrofor_depo_hesabi | Hidrofor kapasitesi, su deposu hacmi, basınç ayarı | BOŞ |
-| S030 | sihhi_tesisat_metraj | Boru, fittings, armatür metrajı ve malzeme listesi | BOŞ |
+| S028 | soguk_hava_deposu_hesabi | Soğutma yükü, evaporatör, kompresör ön seçimi | ALINDI (Claude geliştirici hesabı) |
+| S029 | hidrofor_depo_hesabi | Hidrofor kapasitesi, su deposu hacmi, basınç ayarı | ALINDI (Claude geliştirici hesabı) |
+| S030 | sihhi_tesisat_metraj | Boru, fittings, armatür metrajı ve malzeme listesi | ALINDI (Claude geliştirici hesabı) |
 
 ### C) Mühendislik: makine, imalat, otomasyon
 
 | No | Eklenti adı | Kapsam | Durum |
 |---|---|---|---|
-| S031 | tolerans_gecme_hesabi | ISO 286 tolerans ve geçme tabloları, sıkı/gevşek geçme | BOŞ |
-| S032 | kaynak_hesabi | Köşe kaynağı boyutu, dayanım, kaynak sembolleri | BOŞ |
+| S031 | tolerans_gecme_hesabi | ISO 286 tolerans ve geçme tabloları, sıkı/gevşek geçme | ALINDI (Claude geliştirici hesabı) |
+| S032 | kaynak_hesabi | Köşe kaynağı boyutu, dayanım, kaynak sembolleri | ALINDI (Claude geliştirici hesabı) |
 | S033 | yay_hesabi | Basma, çekme, burulma yayı; sertlik ve gerilme | BOŞ |
 | S034 | kayis_kasnak_zincir | Kasnak çapı, kayış uzunluğu, zincir adım ve güç | BOŞ |
 | S035 | hidrolik_pnomatik | Silindir kuvveti, debi, pompa, hava tüketimi, valf seçimi | BOŞ |
