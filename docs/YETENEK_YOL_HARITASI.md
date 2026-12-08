@@ -136,11 +136,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S020 | celik_baglanti_hesabi | Cıvatalı ve kaynaklı birleşim, bağlantı levhası | BİTTİ |
 | S021 | zemin_temel_on_hesap | Taşıma gücü, oturma, temel boyutu ön hesabı | BİTTİ |
 | S022 | mimari_alan_imar_hesabi | TAKS, KAKS, brüt/net alan, otopark sayısı | BİTTİ |
-| S023 | enerji_verimliligi_hesabi | Bina enerji ihtiyacı, sınıf tahmini, iyileştirme önerisi | BOŞ |
-| S024 | fan_kanal_secimi | Fan seçimi, kanal basınç kaybı, çalışma noktası | BOŞ |
-| S025 | pompa_egrisi_calisma_noktasi | Pompa ve sistem eğrisi kesişimi, paralel/seri pompa | BOŞ |
-| S026 | esanjor_hesabi | LMTD, NTU, plakalı eşanjör alanı, kapasite | BOŞ |
-| S027 | buhar_termodinamik_tablo | Doymuş/kızgın buhar özellikleri, entalpi, kazan verimi | BOŞ |
+| S023 | enerji_verimliligi_hesabi | Bina enerji ihtiyacı, sınıf tahmini, iyileştirme önerisi | ALINDI (Claude geliştirici hesabı) |
+| S024 | fan_kanal_secimi | Fan seçimi, kanal basınç kaybı, çalışma noktası | ALINDI (Claude geliştirici hesabı) |
+| S025 | pompa_egrisi_calisma_noktasi | Pompa ve sistem eğrisi kesişimi, paralel/seri pompa | ALINDI (Claude geliştirici hesabı) |
+| S026 | esanjor_hesabi | LMTD, NTU, plakalı eşanjör alanı, kapasite | ALINDI (Claude geliştirici hesabı) |
+| S027 | buhar_termodinamik_tablo | Doymuş/kızgın buhar özellikleri, entalpi, kazan verimi | ALINDI (Claude geliştirici hesabı) |
 | S028 | soguk_hava_deposu_hesabi | Soğutma yükü, evaporatör, kompresör ön seçimi | BOŞ |
 | S029 | hidrofor_depo_hesabi | Hidrofor kapasitesi, su deposu hacmi, basınç ayarı | BOŞ |
 | S030 | sihhi_tesisat_metraj | Boru, fittings, armatür metrajı ve malzeme listesi | BOŞ |
