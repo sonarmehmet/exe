@@ -10,7 +10,8 @@ from jarvis import selfdev
 DIR = Path(__file__).resolve().parent.parent / "jarvis" / "eklentiler"
 ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hesabi", "isi_yalitimi_hesabi", "yangin_tesisati_hesabi",
          "temiz_pis_su_hesabi", "dogalgaz_tesisati_hesabi", "gunes_enerjisi_tasarimi", "isi_pompasi_secimi", "kazan_baca_hesabi",
-         "yapi_statik_on_boyut", "betonarme_donati_hesabi", "celik_baglanti_hesabi", "zemin_temel_on_hesap", "mimari_alan_imar_hesabi"]
+         "yapi_statik_on_boyut", "betonarme_donati_hesabi", "celik_baglanti_hesabi", "zemin_temel_on_hesap", "mimari_alan_imar_hesabi",
+         "enerji_verimliligi_hesabi", "fan_kanal_secimi", "pompa_egrisi_calisma_noktasi", "esanjor_hesabi", "buhar_termodinamik_tablo"]
 _CACHE = {}
 
 
@@ -70,6 +71,11 @@ class BicimTesti(unittest.TestCase):
             ("celik_baglanti_hesabi", dict(islem="civata_kapasite", civata_cap_mm=20)),
             ("zemin_temel_on_hesap", dict(islem="tasima_gucu", surtunme_acisi_derece=30, birim_agirlik_kn_m3=18, genislik_m=2)),
             ("mimari_alan_imar_hesabi", dict(islem="taks_kaks", parsel_alani_m2=500, taks=0.4, kaks=1.2)),
+            ("enerji_verimliligi_hesabi", dict(islem="yillik_isitma", ua_w_k=250, derece_gun=2500)),
+            ("fan_kanal_secimi", dict(islem="esdeger_cap", en_mm=1000, boy_mm=400)),
+            ("pompa_egrisi_calisma_noktasi", dict(islem="pompa_gucu", debi_m3h=20, yuk_m=30, verim=0.65)),
+            ("esanjor_hesabi", dict(islem="lmtd", sicak_giris_c=90, sicak_cikis_c=70, soguk_giris_c=60, soguk_cikis_c=80)),
+            ("buhar_termodinamik_tablo", dict(islem="entalpi", hf_kj_kg=762.8, hfg_kj_kg=2015.3, kuruluk=0.9)),
         ]
         for ad, kw in ornekler:
             out = cagir(ad, **kw)
@@ -770,6 +776,156 @@ class ImarTesti(unittest.TestCase):
         self.assertIn("arasında", cagir(self.A, islem="taks_kaks", parsel_alani_m2=500, taks=1.5))
         self.assertIn("gerekli", cagir(self.A, islem="otopark"))
         self.assertIn("gerekli", cagir(self.A, islem="alan_toplama"))
+
+
+class EnerjiTesti(unittest.TestCase):
+    A = "enerji_verimliligi_hesabi"
+
+    def test_yillik_isitma(self):
+        out = cagir(self.A, islem="yillik_isitma", ua_w_k=250, hacim_m3=500, hava_degisim_1_h=0.5, derece_gun=2500, alan_m2=200, sistem_verimi=0.9)
+        self.assertIn("332,5 W/K", out)      # 250 + 0,33 x 0,5 x 500
+        self.assertIn("19950 kWh", out)      # 332,5 x 2500 x 24 / 1000
+        self.assertIn("22167 kWh", out)
+        self.assertIn("99,8 kWh/m2", out)
+
+    def test_sinif_ve_primer(self):
+        sn = [{"ad": "A", "ust_kwh_m2": 50}, {"ad": "B", "ust_kwh_m2": 100}]
+        self.assertIn("sınıf: B", cagir(self.A, islem="birim_alan_sinif", enerji_kwh=20000, alan_m2=200, siniflar=sn))
+        self.assertIn("üstünde", cagir(self.A, islem="birim_alan_sinif", enerji_kwh=40000, alan_m2=200, siniflar=sn))
+        self.assertIn("siniflar", cagir(self.A, islem="birim_alan_sinif", enerji_kwh=20000, alan_m2=200))
+        out = cagir(self.A, islem="primer_enerji", yakit_kwh={"gaz": 20000, "elk": 3000}, primer_katsayilari={"gaz": 1.1, "elk": 2.0}, emisyon_katsayilari={"gaz": 0.2, "elk": 0.5})
+        self.assertIn("28000 kWh", out)      # 22000 + 6000
+        self.assertIn("5500 kg", out)        # 4000 + 1500
+
+    def test_iyilestirme(self):
+        out = cagir(self.A, islem="iyilestirme", enerji_kwh=30000, ua_w_k=250, yeni_ua_w_k=200, birim_fiyat_tl_kwh=2, yatirim_tl=30000)
+        self.assertIn("6000 kWh", out)
+        self.assertIn("2,5 yıl", out)        # 30000 / 12000
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="yillik_isitma", derece_gun=2500))
+        self.assertIn("gerekli", cagir(self.A, islem="primer_enerji"))
+
+
+class FanTesti(unittest.TestCase):
+    A = "fan_kanal_secimi"
+
+    def test_esdeger_cap(self):
+        self.assertIn("674 mm", cagir(self.A, islem="esdeger_cap", en_mm=1000, boy_mm=400))
+
+    def test_kanal_kaybi(self):
+        out = cagir(self.A, islem="kanal_kaybi", debi_m3h=5000, cap_mm=400, uzunluk_m=30, yerel_kayip_k=2)
+        self.assertIn("hız 11,05 m/s", out)  # 1,3889 / 0,12566
+        self.assertIn("dinamik basınç 73,3 Pa", out)
+        self.assertIn("yerel kayıp (K 2,00) 146,6 Pa", out)
+        self.assertRegex(out, r"sürtünme katsayısı 0,016\d")
+
+    def test_fan_gucu(self):
+        out = cagir(self.A, islem="fan_gucu", debi_m3h=8000, basinc_pa=2000, fan_verimi=0.7, motor_verimi=0.9)
+        self.assertIn("hava gücü 4,444 kW", out)
+        self.assertIn("mil gücü 6,349 kW", out)
+        self.assertIn("elektrik gücü 7,055 kW", out)
+
+    def test_calisma_noktasi(self):
+        eg = [{"debi_m3h": 0, "basinc_pa": 1000}, {"debi_m3h": 5000, "basinc_pa": 800}, {"debi_m3h": 10000, "basinc_pa": 300}]
+        out = cagir(self.A, islem="calisma_noktasi", fan_egrisi=eg, sistem_debi_m3h=6000, sistem_basinc_pa=400)
+        self.assertIn("7215 m3/h", out)      # 800 - 0,1 (Q - 5000) = 400 Q2 / 6000^2
+        self.assertIn("578 Pa", out)
+        self.assertIn("kesişmiyor", cagir(self.A, islem="calisma_noktasi", fan_egrisi=eg, sistem_debi_m3h=6000, sistem_basinc_pa=1))  # sistem eğrisi fan eğrisinin hep altında
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="kanal_kaybi", debi_m3h=1000, uzunluk_m=10))
+        self.assertIn("en az 2 nokta", cagir(self.A, islem="calisma_noktasi", sistem_debi_m3h=1, sistem_basinc_pa=1))
+
+
+class PompaTesti(unittest.TestCase):
+    A = "pompa_egrisi_calisma_noktasi"
+    EG = [{"debi_m3h": 0, "yuk_m": 40, "verim": 0}, {"debi_m3h": 20, "yuk_m": 36, "verim": 0.6}, {"debi_m3h": 40, "yuk_m": 28, "verim": 0.7}, {"debi_m3h": 60, "yuk_m": 14, "verim": 0.5}]
+    B = dict(statik_yuk_m=10, sistem_debi_m3h=30, sistem_kayip_m=9)
+
+    def test_sistem_egrisi(self):
+        out = cagir(self.A, islem="sistem_egrisi", **self.B)
+        self.assertIn("30,0 m3/h için 19,0 mSS", out)   # 10 + 0,01 x 900
+        self.assertIn("45,0 m3/h için 30,2 mSS", out)
+
+    def test_tek_paralel_seri(self):
+        tek = cagir(self.A, islem="calisma_noktasi", pompa_egrisi=self.EG, **self.B)
+        self.assertIn("41,32 m3/h ve 27,1 mSS", tek)    # 28 - 0,7 (Q - 40) = 10 + 0,01 Q2
+        par = cagir(self.A, islem="calisma_noktasi", pompa_egrisi=self.EG, adet=2, baglanti="paralel", **self.B)
+        self.assertIn("49,16 m3/h", par)
+        self.assertIn("Her pompa 24,58", par)
+        seri = cagir(self.A, islem="calisma_noktasi", pompa_egrisi=self.EG, adet=2, baglanti="seri", **self.B)
+        self.assertIn("52,88 m3/h ve 38,0 mSS", seri)
+        self.assertTrue(float(re.search(r"yaklaşık (\d+),", par).group(1)) > float(re.search(r"yaklaşık (\d+),", tek).group(1)))
+
+    def test_guc(self):
+        out = cagir(self.A, islem="pompa_gucu", debi_m3h=20, yuk_m=30, verim=0.65, motor_verimi=0.9)
+        self.assertIn("hidrolik güç 1,635 kW", out)
+        self.assertIn("mil gücü 2,515 kW", out)
+        self.assertIn("elektrik gücü 2,795 kW", out)
+
+    def test_hata(self):
+        self.assertIn("en az 2 nokta", cagir(self.A, islem="calisma_noktasi", **self.B))
+        self.assertIn("Bağlantı", cagir(self.A, islem="calisma_noktasi", pompa_egrisi=self.EG, adet=2, baglanti="x", **self.B))
+        self.assertIn("kesişmiyor", cagir(self.A, islem="calisma_noktasi", pompa_egrisi=self.EG, statik_yuk_m=100, sistem_debi_m3h=30, sistem_kayip_m=9))
+
+
+class EsanjorTesti(unittest.TestCase):
+    A = "esanjor_hesabi"
+    T = dict(sicak_giris_c=90, sicak_cikis_c=70, soguk_giris_c=60, soguk_cikis_c=80)
+
+    def test_lmtd(self):
+        self.assertIn("LMTD 10,00 K", cagir(self.A, islem="lmtd", **self.T))
+        out = cagir(self.A, islem="lmtd", akis="paralel", sicak_giris_c=90, sicak_cikis_c=70, soguk_giris_c=20, soguk_cikis_c=40)
+        self.assertIn("LMTD 47,21 K", out)   # 40 / ln(70/30)
+
+    def test_capraz_ve_ters(self):
+        self.assertIn("mümkün değil", cagir(self.A, islem="lmtd", sicak_giris_c=70, sicak_cikis_c=60, soguk_giris_c=50, soguk_cikis_c=75))
+        self.assertIn("soğumalı", cagir(self.A, islem="lmtd", sicak_giris_c=60, sicak_cikis_c=70, soguk_giris_c=20, soguk_cikis_c=40))
+
+    def test_kapasite_alan(self):
+        out = cagir(self.A, islem="kapasite", debi_sicak_kg_s=5, debi_soguk_kg_s=5, **self.T)
+        self.assertIn("güç 418,6 kW", out)
+        self.assertIn("ısı dengesi tutmuyor", cagir(self.A, islem="kapasite", debi_sicak_kg_s=5, debi_soguk_kg_s=3, **self.T))
+        a = cagir(self.A, islem="alan", guc_kw=500, u_w_m2k=3000, plaka_alani_m2=0.5, **self.T)
+        self.assertIn("16,67 m2", a)         # 500000 / (3000 x 10)
+        self.assertIn("en az 34 etkin plaka", a)
+
+    def test_ntu(self):
+        out = cagir(self.A, islem="ntu", debi_sicak_kg_s=5, debi_soguk_kg_s=5, sicak_giris_c=90, soguk_giris_c=60, u_w_m2k=3000, alan_m2=5)
+        self.assertIn("NTU 0,717", out)      # 15000 / 20930
+        self.assertIn("etkinlik 0,417", out) # NTU / (1 + NTU), Cr = 1
+        self.assertIn("ısıl güç 262,1 kW", out)
+        self.assertIn("Sıcak çıkış 77,5", out)
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="alan", **self.T))
+        self.assertIn("gerekli", cagir(self.A, islem="ntu", u_w_m2k=3000, alan_m2=5))
+
+
+class BuharTesti(unittest.TestCase):
+    A = "buhar_termodinamik_tablo"
+
+    def test_entalpi(self):
+        self.assertIn("2576,6 kJ/kg", cagir(self.A, islem="entalpi", hf_kj_kg=762.8, hfg_kj_kg=2015.3, kuruluk=0.9))
+        self.assertIn("2939,3 kJ/kg", cagir(self.A, islem="entalpi", hf_kj_kg=762.8, hg_kj_kg=2778.1, kizgin_c=250, doyma_c=179.9, cp_buhar=2.3))
+        self.assertIn("yüksek olmalı", cagir(self.A, islem="entalpi", hf_kj_kg=762.8, hg_kj_kg=2778.1, kizgin_c=150, doyma_c=179.9, cp_buhar=2.3))
+
+    def test_isi_yuku_flas(self):
+        self.assertIn("3275,0 kW", cagir(self.A, islem="isi_yuku", debi=5, debi_birimi="ton_h", h_cikis_kj_kg=2778, h_giris_kj_kg=420))
+        out = cagir(self.A, islem="flas", hf_yuksek_kj_kg=762.8, hf_dusuk_kj_kg=417.5, hfg_dusuk_kj_kg=2257, debi=1000)
+        self.assertIn("yüzde 15,30", out)    # 345,3 / 2257
+        self.assertIn("153,0 kg/h", out)
+
+    def test_kazan_verimi(self):
+        out = cagir(self.A, islem="kazan_verimi", debi=5, debi_birimi="ton_h", h_cikis_kj_kg=2778, h_giris_kj_kg=420, yakit_debisi=400, alt_isil_deger_kj=35000)
+        self.assertIn("yüzde 84,2", out)     # 3275 / 3888,9
+        self.assertIn("yüzde 89,50", cagir(self.A, islem="kazan_verimi", kayiplar_yuzde=[8, 1, 1.5]))
+        self.assertIn("aşıyor", cagir(self.A, islem="kazan_verimi", debi=5, debi_birimi="ton_h", h_cikis_kj_kg=2778, h_giris_kj_kg=420, yakit_debisi=100, alt_isil_deger_kj=35000))
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="entalpi", hf_kj_kg=762.8))
+        self.assertIn("birimi", cagir(self.A, islem="isi_yuku", debi=5, debi_birimi="x", h_cikis_kj_kg=2778, h_giris_kj_kg=420))
 
 
 class YukleyiciTesti(unittest.TestCase):
