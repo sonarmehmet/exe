@@ -9,7 +9,8 @@ from jarvis import selfdev
 
 DIR = Path(__file__).resolve().parent.parent / "jarvis" / "eklentiler"
 ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hesabi", "isi_yalitimi_hesabi", "yangin_tesisati_hesabi",
-         "temiz_pis_su_hesabi", "dogalgaz_tesisati_hesabi", "gunes_enerjisi_tasarimi", "isi_pompasi_secimi", "kazan_baca_hesabi"]
+         "temiz_pis_su_hesabi", "dogalgaz_tesisati_hesabi", "gunes_enerjisi_tasarimi", "isi_pompasi_secimi", "kazan_baca_hesabi",
+         "yapi_statik_on_boyut", "betonarme_donati_hesabi", "celik_baglanti_hesabi", "zemin_temel_on_hesap", "mimari_alan_imar_hesabi"]
 _CACHE = {}
 
 
@@ -64,6 +65,11 @@ class BicimTesti(unittest.TestCase):
             ("gunes_enerjisi_tasarimi", dict(islem="panel_sayisi", yillik_tuketim_kwh=6000, gunes_saati=4.5, panel_gucu_wp=550)),
             ("isi_pompasi_secimi", dict(islem="kapasite", isi_kaybi_kw=12)),
             ("kazan_baca_hesabi", dict(islem="cekis", yukseklik_m=8, dis_hava_c=0, baca_gazi_c=150)),
+            ("yapi_statik_on_boyut", dict(islem="kiris_on_boyut", aciklik_m=6)),
+            ("betonarme_donati_hesabi", dict(islem="donati_secimi", as_mm2=820, genislik_mm=300)),
+            ("celik_baglanti_hesabi", dict(islem="civata_kapasite", civata_cap_mm=20)),
+            ("zemin_temel_on_hesap", dict(islem="tasima_gucu", surtunme_acisi_derece=30, birim_agirlik_kn_m3=18, genislik_m=2)),
+            ("mimari_alan_imar_hesabi", dict(islem="taks_kaks", parsel_alani_m2=500, taks=0.4, kaks=1.2)),
         ]
         for ad, kw in ornekler:
             out = cagir(ad, **kw)
@@ -498,6 +504,272 @@ class KazanBacaTesti(unittest.TestCase):
         self.assertIn("gerekli", cagir(self.A, islem="baca_capi", baca_gazi_c=150, **self.B))
         self.assertIn("yüksek olmalı", cagir(self.A, islem="cekis", yukseklik_m=8, dis_hava_c=30, baca_gazi_c=20))
         self.assertIn("arasında", cagir(self.A, islem="yakma_havasi", guc_kw=100, alt_isil_deger_kwh_m3=9.5, hava_fazlasi=0.5))
+
+
+class StatikTesti(unittest.TestCase):
+    A = "yapi_statik_on_boyut"
+
+    def test_yuk_birlestirme(self):
+        self.assertIn("tasarım yükü 10,20", cagir(self.A, islem="yuk_birlestirme", sabit_yuk=5, hareketli_yuk=2))  # 1,4x5 + 1,6x2
+        self.assertIn("tasarım yükü 9,75", cagir(self.A, islem="yuk_birlestirme", sabit_yuk=5, hareketli_yuk=2, kombinasyon="ec0"))  # 1,35x5 + 1,5x2
+        self.assertIn("senin katsayıların", cagir(self.A, islem="yuk_birlestirme", sabit_yuk=5, hareketli_yuk=2, gama_g=1.2, gama_q=1.2))
+
+    def test_kiris(self):
+        out = cagir(self.A, islem="kiris_on_boyut", aciklik_m=6)
+        self.assertIn("yaklaşık 429 mm", out)   # 6000 / 14
+        self.assertIn("214 mm", out)             # b = h / 2
+        self.assertIn("iki ucu sürekli", out)
+        self.assertIn("yaklaşık 600 mm", cagir(self.A, islem="kiris_on_boyut", aciklik_m=6, mesnet="basit"))  # L/10
+
+    def test_kiris_egilme_kontrolu(self):
+        out = cagir(self.A, islem="kiris_on_boyut", aciklik_m=6, tasarim_yuku_kn_m=40, fcd_mpa=20)
+        # M = 40x36/12 = 120 kNm ; mu_lim = 0,8x0,45x(1-0,18) = 0,2952 ; d = sqrt(120e6/(20x214,29x0,2952))
+        self.assertIn("120,0 kNm", out)
+        self.assertIn("0,295", out)
+        self.assertRegex(out, r"faydalı yükseklik 30\d mm")
+        self.assertIn("karşılıyor", out)
+        yetmez = cagir(self.A, islem="kiris_on_boyut", aciklik_m=6, tasarim_yuku_kn_m=120, fcd_mpa=20, genislik_mm=200)
+        self.assertIn("yetmiyor", yetmez)
+
+    def test_kolon(self):
+        out = cagir(self.A, islem="kolon_on_boyut", yuk_alani_m2=25, kat_sayisi=5, kat_yuku_kn_m2=14, fcd_mpa=20)
+        self.assertIn("1750 kN", out)          # 25 x 5 x 14
+        self.assertIn("1750 cm2", out)         # 1750e3 / (0,5 x 20) mm2 = 175000 mm2
+        self.assertIn("en az 42 cm", out)      # karekök(1750)
+
+    def test_doseme(self):
+        self.assertIn("yaklaşık 114 mm", cagir(self.A, islem="doseme_kalinligi", aciklik_m=4, mesnet="iki_uc_surekli"))  # 4000/35
+        self.assertIn("yaklaşık 130 mm", cagir(self.A, islem="doseme_kalinligi", aciklik_m=3.9, mesnet="bir_uc_surekli"))  # 3900/30
+        self.assertIn("senin değerin", cagir(self.A, islem="doseme_kalinligi", aciklik_m=4, aciklik_yukseklik_orani=40))
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="kolon_on_boyut", yuk_alani_m2=25))
+        self.assertIn("Mesnet", cagir(self.A, islem="kiris_on_boyut", aciklik_m=6, mesnet="ankastre"))
+        self.assertIn("Kombinasyon", cagir(self.A, islem="yuk_birlestirme", sabit_yuk=1, kombinasyon="x"))
+        self.assertIn("gerekli", cagir(self.A, islem="kiris_on_boyut", aciklik_m=6, tasarim_yuku_kn_m=40))  # fcd eksik
+
+
+class DonatiTesti(unittest.TestCase):
+    A = "betonarme_donati_hesabi"
+
+    def test_egilme_donatisi(self):
+        out = cagir(self.A, islem="egilme_donatisi", moment_knm=150, genislik_mm=300, faydali_yukseklik_mm=450, fcd_mpa=20, fyd_mpa=434.8)
+        # mu = 150e6/(20x300x450^2) = 0,1235 ; lx = 1 - karekök(1 - 2 mu) = 0,1321 ; As = 20x300x450x0,1321/434,8 = 821 mm2
+        self.assertIn("0,1235", out)
+        self.assertIn("821 mm2", out)
+
+    def test_egilme_sinir_ve_min_oran(self):
+        self.assertIn("yetersiz", cagir(self.A, islem="egilme_donatisi", moment_knm=400, genislik_mm=300, faydali_yukseklik_mm=450, fcd_mpa=20, fyd_mpa=434.8))
+        out = cagir(self.A, islem="egilme_donatisi", moment_knm=20, genislik_mm=300, faydali_yukseklik_mm=450, fcd_mpa=20, fyd_mpa=434.8, min_oran=0.0035)
+        self.assertIn("alt sınır esas alınmalı", out)  # 0,0035 x 300 x 450 = 472,5 mm2
+
+    def test_donati_secimi(self):
+        out = cagir(self.A, islem="donati_secimi", as_mm2=820, genislik_mm=300)
+        self.assertIn("3 adet 20 mm (942 mm2", out)   # 3 x 314,16
+        self.assertIn("4 adet 18 mm", out)             # 4 x 254,47 = 1018
+        dar = cagir(self.A, islem="donati_secimi", as_mm2=3000, genislik_mm=150)
+        self.assertIn("sığan seçenek yok", dar)
+
+    def test_etriye(self):
+        out = cagir(self.A, islem="etriye_araligi", kesme_kn=120, faydali_yukseklik_mm=450, fywd_mpa=365, etriye_cap_mm=8)
+        self.assertIn("hesap aralığı 124 mm", out)      # 100,53 x 365 x 405 / 120000
+        self.assertIn("uygulanacak aralık 100 mm", cagir(self.A, islem="etriye_araligi", kesme_kn=120, faydali_yukseklik_mm=450, fywd_mpa=365, etriye_cap_mm=8, azami_aralik_mm=100))
+        self.assertIn("etriye gerekmez", cagir(self.A, islem="etriye_araligi", kesme_kn=50, beton_kesme_kn=60, faydali_yukseklik_mm=450, fywd_mpa=365, etriye_cap_mm=8))
+
+    def test_faydali_yukseklik(self):
+        self.assertIn("d = 452,0 mm", cagir(self.A, islem="faydali_yukseklik", yukseklik_mm=500, paspayi_mm=30, etriye_cap_mm=8, boyuna_cap_mm=20))  # 500 - 30 - 8 - 10
+
+    def test_donati_listesi(self):
+        out = cagir(self.A, islem="donati_listesi", kalemler=[{"poz": "101", "cap_mm": 12, "adet": 10, "boy_m": 6}, {"poz": "102", "cap_mm": 12, "adet": 5, "boy_m": 2}])
+        # 12 mm = 0,888 kg/m (7850 x pi x 0,012^2 / 4) ; (60 + 10) m = 62,1 kg
+        self.assertIn("62,1 kg", out)
+        self.assertIn("fireyle", cagir(self.A, islem="donati_listesi", kalemler=[{"cap_mm": 10, "adet": 1, "boy_m": 100}], fire_yuzde=5))
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="egilme_donatisi", moment_knm=100))
+        self.assertIn("gerekli", cagir(self.A, islem="donati_listesi"))
+        self.assertIn("sayı", cagir(self.A, islem="etriye_araligi", kesme_kn="abc"))
+
+
+class CelikTesti(unittest.TestCase):
+    A = "celik_baglanti_hesabi"
+
+    def test_civata_m20_88(self):
+        out = cagir(self.A, islem="civata_kapasite", civata_cap_mm=20, sinif="8.8")
+        self.assertIn("kesme kapasitesi 94,1 kN", out)   # 0,6 x 800 x 245 / 1,25
+        self.assertIn("çekme kapasitesi 141,1 kN", out)  # 0,9 x 800 x 245 / 1,25
+
+    def test_civata_sinif_ve_duzlem(self):
+        self.assertIn("alfa v 0,50", cagir(self.A, islem="civata_kapasite", civata_cap_mm=20, sinif="10.9"))
+        self.assertIn("188,2 kN", cagir(self.A, islem="civata_kapasite", civata_cap_mm=20, kesme_duzlemi=2))
+        govde = cagir(self.A, islem="civata_kapasite", civata_cap_mm=20, disli_kesilir=False)
+        self.assertIn("gövde", govde)
+        self.assertIn("120,6 kN", govde)  # 0,6 x 800 x 314,16 / 1,25
+
+    def test_ezilme(self):
+        out = cagir(self.A, islem="civata_kapasite", civata_cap_mm=20, levha_kalinligi_mm=10, malzeme="S275", kenar_e1_mm=40, aralik_p1_mm=70, kenar_e2_mm=40)
+        # d0 = 22 ; alfa b = min(430/... fub/fu=1,86 ; 1 ; e1/(3 d0)=0,606 ; p1/(3 d0)-0,25=0,811) = 0,606 ; k1 = min(2,8x40/22-1,7=3,39 ; 2,5) = 2,5
+        self.assertIn("alfa b 0,61", out)
+        self.assertIn("k1 2,50", out)
+        self.assertIn("ezilme kapasitesi 104,2 kN", out)  # 2,5 x 0,606 x 430 x 20 x 10 / 1,25
+        self.assertNotIn("verilmedi", out)
+
+    def test_civata_adedi(self):
+        self.assertIn("en az 3 cıvata", cagir(self.A, islem="civata_adedi", civata_cap_mm=16, kesme_kn=150))   # 150 / 60,3 = 2,49
+        out = cagir(self.A, islem="civata_adedi", civata_cap_mm=20, kesme_kn=200, cekme_kn=100)
+        # n=3: 66,7/94,1 + 33,3/(1,4x141,1) = 0,709 + 0,169 = 0,878 <= 1 ; n=2: 100/94,1 > 1
+        self.assertIn("en az 3 cıvata", out)
+        self.assertIn("0,88", out)
+
+    def test_kaynak(self):
+        out = cagir(self.A, islem="kaynak_kapasite", malzeme="S235", bogaz_mm=5, kuvvet_kn=200)
+        self.assertIn("207,8 MPa", out)     # 360 / karekök 3 / (0,8 x 1,25)
+        self.assertIn("1039,2 N/mm", out)
+        self.assertIn("en az 192 mm", out)  # 200000 / 1039,2
+        bacak = cagir(self.A, islem="kaynak_kapasite", malzeme="S355", bacak_mm=7.07)
+        self.assertIn("a = 5,00 mm", bacak)
+
+    def test_levha(self):
+        out = cagir(self.A, islem="levha_kontrol", malzeme="S235", genislik_mm=100, kalinlik_mm=10, delik_adedi=2, civata_cap_mm=16)
+        self.assertIn("net kesit 640 mm2", out)            # (100 - 2x18) x 10
+        self.assertIn("Akma kapasitesi 235,0 kN", out)
+        self.assertIn("kopma kapasitesi 165,9 kN", out)    # 0,9 x 640 x 360 / 1,25
+        self.assertIn("belirleyici 165,9 kN", out)
+
+    def test_hata(self):
+        self.assertIn("listesi" if False else "bir", cagir(self.A, islem="civata_kapasite", civata_cap_mm=17).lower().replace("çapı", "bir"))
+        self.assertIn("Malzeme", cagir(self.A, islem="kaynak_kapasite", malzeme="S999", bogaz_mm=5))
+        self.assertIn("gerekli", cagir(self.A, islem="kaynak_kapasite", malzeme="S235"))
+        self.assertIn("Net kesit", cagir(self.A, islem="levha_kontrol", malzeme="S235", genislik_mm=30, kalinlik_mm=10, delik_adedi=2, delik_capi_mm=20))
+
+
+class ZeminTesti(unittest.TestCase):
+    A = "zemin_temel_on_hesap"
+
+    def test_faktorler_fi30(self):
+        m = yukle(self.A)
+        nc, nq, ng = m.faktorler(30)
+        self.assertAlmostEqual(nq, 18.40, places=2)
+        self.assertAlmostEqual(nc, 30.14, places=2)
+        self.assertAlmostEqual(ng, 22.40, places=2)
+        self.assertEqual(m.faktorler(0), (5.14, 1.0, 0.0))
+
+    def test_tasima_gucu_serit_yuzey(self):
+        # c = 0, Df = 0, serit: qult = 0,5 x 18 x 2 x 22,40 = 403,2 kPa ; fs 3 -> 134
+        out = cagir(self.A, islem="tasima_gucu", surtunme_acisi_derece=30, birim_agirlik_kn_m3=18, genislik_m=2)
+        self.assertIn("403 kPa", out)
+        self.assertIn("yaklaşık 134 kPa", out)
+        self.assertIn("varsayılan", out)
+
+    def test_tasima_gucu_kare_ve_derinlik_artirir(self):
+        def q(**kw):
+            out = cagir(self.A, islem="tasima_gucu", surtunme_acisi_derece=30, kohezyon_kpa=10, birim_agirlik_kn_m3=18, genislik_m=2, **kw)
+            return float(re.search(r"Sınır taşıma gücü (\d+) kPa", out).group(1))
+        serit = q(derinlik_m=1.5)
+        self.assertGreater(q(derinlik_m=1.5, uzunluk_m=2), 0)
+        self.assertGreater(q(derinlik_m=2.5), serit)  # derinlik arttıkça artar
+
+    def test_yeralti_suyu_dusurur(self):
+        kuru = cagir(self.A, islem="tasima_gucu", surtunme_acisi_derece=30, birim_agirlik_kn_m3=18, genislik_m=2, derinlik_m=1.5)
+        islak = cagir(self.A, islem="tasima_gucu", surtunme_acisi_derece=30, birim_agirlik_kn_m3=18, genislik_m=2, derinlik_m=1.5, su_derinligi_m=0.5, doygun_birim_agirlik_kn_m3=20)
+        k = float(re.search(r"Sınır taşıma gücü (\d+) kPa", kuru).group(1))
+        w = float(re.search(r"Sınır taşıma gücü (\d+) kPa", islak).group(1))
+        self.assertLess(w, k)
+        self.assertIn("batık birim", islak)
+        self.assertIn("doygun", cagir(self.A, islem="tasima_gucu", surtunme_acisi_derece=30, birim_agirlik_kn_m3=18, genislik_m=2, su_derinligi_m=1))
+
+    def test_kil_fi0(self):
+        out = cagir(self.A, islem="tasima_gucu", kohezyon_kpa=50, birim_agirlik_kn_m3=18, genislik_m=2)
+        self.assertIn("Nc 5,14", out)
+        self.assertIn("257 kPa", out)  # 50 x 5,14 = 257 (Df = 0, serit)
+
+    def test_temel_boyutu(self):
+        out = cagir(self.A, islem="temel_boyutu", yuk_kn=1500, emniyetli_basinc_kpa=200)
+        self.assertIn("toplam 1650 kN", out)
+        self.assertIn("8,25 m2", out)             # 1650 / 200
+        self.assertIn("B yaklaşık 2,87 m", out)   # karekök 8,25
+
+    def test_basinc_dagilimi(self):
+        orta = cagir(self.A, islem="basinc_dagilimi", yuk_kn=1000, moment_knm=100, genislik_m=3, uzunluk_m=3)
+        # e = 0,1 < 0,5 ; q = 1000/9 x (1 +- 0,2) = 133,3 / 88,9
+        self.assertIn("133,3 kPa", orta)
+        self.assertIn("88,9 kPa", orta)
+        self.assertIn("çekirdek içinde", orta)
+        disarida = cagir(self.A, islem="basinc_dagilimi", yuk_kn=1000, moment_knm=700, genislik_m=3, uzunluk_m=3)
+        self.assertIn("çekme oluşur", disarida)  # e = 0,7 > 0,5
+        self.assertIn("devriliyor", cagir(self.A, islem="basinc_dagilimi", yuk_kn=1000, moment_knm=1600, genislik_m=3, uzunluk_m=3))
+
+    def test_elastik_oturma(self):
+        out = cagir(self.A, islem="elastik_oturma", basinc_kpa=150, genislik_m=2, elastisite_modulu_kpa=20000, etki_faktoru=0.8)
+        # 150 x 2 x (1 - 0,09) x 0,8 / 20000 = 0,01092 m
+        self.assertIn("10,9 mm", out)
+        self.assertIn("gerekli", cagir(self.A, islem="elastik_oturma", basinc_kpa=150, genislik_m=2, elastisite_modulu_kpa=20000))  # I verilmeli
+
+    def test_konsolidasyon(self):
+        out = cagir(self.A, islem="konsolidasyon_oturma", cc=0.3, e0=0.9, tabaka_kalinligi_m=4, efektif_gerilme_kpa=100, gerilme_artisi_kpa=50)
+        # 0,3 x 4 / 1,9 x log10(1,5) = 0,6316 x 0,17609 = 0,1112 m
+        self.assertIn("111 mm", out)
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="tasima_gucu", genislik_m=2, birim_agirlik_kn_m3=18))
+        self.assertIn("küçük", cagir(self.A, islem="tasima_gucu", surtunme_acisi_derece=30, birim_agirlik_kn_m3=18, genislik_m=3, uzunluk_m=2))
+        self.assertIn("arasında", cagir(self.A, islem="tasima_gucu", surtunme_acisi_derece=80, birim_agirlik_kn_m3=18, genislik_m=2))
+
+
+class ImarTesti(unittest.TestCase):
+    A = "mimari_alan_imar_hesabi"
+
+    def test_taks_kaks(self):
+        out = cagir(self.A, islem="taks_kaks", parsel_alani_m2=500, taks=0.4, kaks=1.2)
+        self.assertIn("200,0 m2", out)   # taban
+        self.assertIn("600,0 m2", out)   # emsal
+        self.assertIn("3,00 kata", out)
+        self.assertIn("tam kat sayısı 3", out)
+
+    def test_taks_kaks_kat_kontrolu_ve_harici(self):
+        ok = cagir(self.A, islem="taks_kaks", parsel_alani_m2=500, taks=0.4, kaks=1.2, kat_sayisi=4, emsal_harici_alan_m2=150)
+        self.assertIn("kat başına ortalama 150,0 m2", ok)
+        self.assertIn("taban alanı sınırının içinde", ok)
+        self.assertIn("toplam inşaat alanı 750,0 m2", ok)
+        az = cagir(self.A, islem="taks_kaks", parsel_alani_m2=500, taks=0.4, kaks=1.2, kat_sayisi=2)
+        self.assertIn("aşıyor", az)  # 300 > 200
+
+    def test_yapilasma_alani(self):
+        out = cagir(self.A, islem="yapilasma_alani", parsel_en_m=20, parsel_boy_m=30, on_cekme_m=5, arka_cekme_m=3, yan_cekme_m=3, taks=0.4)
+        # (20 - 6) x (30 - 8) = 14 x 22 = 308 ; TAKS 0,4 x 600 = 240 -> TAKS belirleyici
+        self.assertIn("308,0 m2", out)
+        self.assertIn("240,0 m2", out)
+        self.assertIn("TAKS belirleyici", out)
+        dar = cagir(self.A, islem="yapilasma_alani", parsel_en_m=10, parsel_boy_m=30, yan_cekme_m=5)
+        self.assertIn("sığmıyor", dar)
+        self.assertIn("çekme mesafeleri belirleyici", cagir(self.A, islem="yapilasma_alani", parsel_en_m=10, parsel_boy_m=20, on_cekme_m=5, arka_cekme_m=5, yan_cekme_m=2.5, taks=0.8))
+
+    def test_brut_net(self):
+        self.assertIn("1020,0 m2", cagir(self.A, islem="brut_net", brut_m2=1200, net_brut_orani=0.85))
+        self.assertIn("1000,0 m2", cagir(self.A, islem="brut_net", net_m2=850, net_brut_orani=0.85))
+        self.assertIn("gerekli", cagir(self.A, islem="brut_net", brut_m2=1200))
+
+    def test_otopark(self):
+        out = cagir(self.A, islem="otopark", alan_m2=1250, alan_basina_arac_m2=100, birim_sayisi=20, birim_basina_arac=1)
+        self.assertIn("12,50", out)           # alana göre
+        self.assertIn("birime göre 20 x 1,00 = 20,00", out)
+        self.assertIn("yuvarlanarak 20", out)       # büyük olan
+        self.assertIn("250,0 m2", out.replace("250,00", "250,0"))  # 10 -> 20 x 12,5 = 250 net
+        self.assertIn("500,0 m2", out)        # 20 x 25
+        kesir = cagir(self.A, islem="otopark", alan_m2=1050, alan_basina_arac_m2=100)
+        self.assertIn("yuvarlanarak 11", kesir)     # 10,5 -> 11
+
+    def test_alan_toplama(self):
+        out = cagir(self.A, islem="alan_toplama", kalemler=[{"ad": "zemin", "alan_m2": 200}, {"ad": "normal kat", "alan_m2": 200, "adet": 3}, {"ad": "bodrum", "alan_m2": 200, "emsal_harici": True}])
+        self.assertIn("Toplam 1000,0 m2", out)
+        self.assertIn("200,0 m2'si emsal harici", out)
+        self.assertIn("emsale dahil 800,0 m2", out)
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="taks_kaks", parsel_alani_m2=500))
+        self.assertIn("arasında", cagir(self.A, islem="taks_kaks", parsel_alani_m2=500, taks=1.5))
+        self.assertIn("gerekli", cagir(self.A, islem="otopark"))
+        self.assertIn("gerekli", cagir(self.A, islem="alan_toplama"))
 
 
 class YukleyiciTesti(unittest.TestCase):

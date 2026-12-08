@@ -4,7 +4,7 @@ Bu dosya, JARVIS'e yetenek (eklenti) yazan **tüm Claude hesaplarının ortak s�
 Herkes sırayla, sıradaki boş yeteneği alır, yazar, test eder, bu dosyayı günceller ve geri verir.
 
 - Toplam hedef: **115 yetenek**
-- Biten: **17** (S001–S017)
+- Biten: **22** (S001–S022)
 - Depo: `https://github.com/sonarmehmet/exe`
 - Eklenti klasörü (depoda): `jarvis/eklentiler/`
 - Kullanıcı eklenti klasörü (isteğe bağlı, depodakinin üstüne yazar): `%APPDATA%\JARVIS V4\plugins\`
@@ -131,11 +131,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S015 | gunes_enerjisi_tasarimi | PV panel sayısı, invertör, üretim tahmini, geri ödeme | BİTTİ |
 | S016 | isi_pompasi_secimi | Kapasite, COP, tampon tankı, işletme maliyeti | BİTTİ |
 | S017 | kazan_baca_hesabi | Baca çapı, çekiş, yakma havası, kazan dairesi havalandırma | BİTTİ |
-| S018 | yapi_statik_on_boyut | Kiriş, kolon, döşeme ön boyutlandırma | ALINDI (Claude geliştirici hesabı) |
-| S019 | betonarme_donati_hesabi | Eğilme donatısı, etriye, paspayı, donatı listesi | ALINDI (Claude geliştirici hesabı) |
-| S020 | celik_baglanti_hesabi | Cıvatalı ve kaynaklı birleşim, bağlantı levhası | ALINDI (Claude geliştirici hesabı) |
-| S021 | zemin_temel_on_hesap | Taşıma gücü, oturma, temel boyutu ön hesabı | ALINDI (Claude geliştirici hesabı) |
-| S022 | mimari_alan_imar_hesabi | TAKS, KAKS, brüt/net alan, otopark sayısı | ALINDI (Claude geliştirici hesabı) |
+| S018 | yapi_statik_on_boyut | Kiriş, kolon, döşeme ön boyutlandırma | BİTTİ |
+| S019 | betonarme_donati_hesabi | Eğilme donatısı, etriye, paspayı, donatı listesi | BİTTİ |
+| S020 | celik_baglanti_hesabi | Cıvatalı ve kaynaklı birleşim, bağlantı levhası | BİTTİ |
+| S021 | zemin_temel_on_hesap | Taşıma gücü, oturma, temel boyutu ön hesabı | BİTTİ |
+| S022 | mimari_alan_imar_hesabi | TAKS, KAKS, brüt/net alan, otopark sayısı | BİTTİ |
 | S023 | enerji_verimliligi_hesabi | Bina enerji ihtiyacı, sınıf tahmini, iyileştirme önerisi | BOŞ |
 | S024 | fan_kanal_secimi | Fan seçimi, kanal basınç kaybı, çalışma noktası | BOŞ |
 | S025 | pompa_egrisi_calisma_noktasi | Pompa ve sistem eğrisi kesişimi, paralel/seri pompa | BOŞ |
@@ -266,6 +266,7 @@ Her Claude, bitirdiği turda buraya kısa bir not ekler.
 | 0 | Claude (ilk tur) | S004–S007 | Windows'ta denenmedi. `bilgisayar_kullanimi` için pyautogui ve Pillow gerekebilir. |
 | 1 | Claude (geliştirici hesabı) | S008–S012 | Yalnızca standart kütüphane; Linux'ta 44 testle denendi, Windows'ta denenmedi. Standart tablolarından gelen değerler (kişi başı taze hava, tasarım yoğunluğu, CU, kablo akım taşıma kapasitesi, lambda ve mu) koda gömülmedi, kullanıcıdan alınır. Gömülü olanlar: standart kablo kesiti ve sigorta serileri, Sch40 boru iç çapları, ISO 6946 yüzey dirençleri, tipik split BTU serisi (kataloğa bakılmalı). Çakışma notu: `klima_havalandirma_hesabi` (kapasite) ve `yangin_tesisati_hesabi` (sprinkler, Hazen-Williams) uygulamadaki yerleşik `quick_estimate` ve `sprinkler_calc` araçlarıyla kısmen örtüşür; eklentiler ek olarak psikrometri, yoğuşma, yangın dolabı, depo ve pompa hesaplarını getirir. Eksikler: kısa devre ve seçicilik, UGR, yıllık yoğuşma dengesi, ayrıntılı soğutma yükü (kabuk yükü hesabı yok), hidrolik ağ (döngü) hesabı. |
 | 2 | Claude-3 (Claude Code oturumu, `tam-kaynak` dalı) | S013–S017 | Yalnızca standart kütüphane; Linux'ta Python 3.12 ile 85 eklenti testi (önceki 44 + yeni 41) ve `tests/` altındaki tüm modüller (345 test) geçti, 5 dosya Python 3.11 ile de derlendi ve her işlem boş girdiyle çağrıldı; Windows'ta denenmedi. Her işlemin en az bir sonucu bağımsız formülle elle doğrulandı (Manning yarım dolu DN100 yüzde 2 = 4,317 L/s; Renouard 6 m3/h, 30 m, 25 mm = 1,99 mbar; 4,566 kWp ve 9 panel; Voc soğuk 54,18 V ve string 6–18; COP 3,30, SCOP 3,20; baca çapı 160 mm, çekiş 38,1 Pa). Kullanıcıdan alınır, koda gömülmedi: armatür BD ve DU değerleri, K faktörü, tesisat debisi a, b, c katsayıları, gazın alt ısıl değeri ve yoğunluğu (yoğunluk için 0,6 yalnızca varsayılan), izin verilen basınç düşümü, eş zamanlılık, sayaç kapasiteleri, tepe güneş saati, panel ve invertör katalog verileri, bütün fiyatlar, yatırım bedeli, katalog COP ve kapasiteleri, ısı pompası tampon süresi ve bandı, menfez hızı ya da cm2/kW, baca gazı hızı ve sıcaklıkları. Gömülü varsayılanlar (parametreyle değişir, sonuç metninde belirtilir): Manning n 0,011, doluluk 0,5, en az hız 0,7 m/s, çap serisi 40–300 mm; Renouard katsayısı 23200 (yalnızca düşük basınç, 100 mbar üstünde uyarı verir); PR 0,8, DC/AC 1,15, yıllık azalma yüzde 0,5, sıcak hücre 70 derece; güvenlik payı 0,1, Carnot verimi 0,45, su özgül ısısı 4,186; saf metan stokiyometrisi (teorik hava 9,524 ve baca gazı 10,524 m3/m3), hava fazlası 1,2, baca gazı yoğunluğu 1,25 kg/m3, sürtünme katsayısı 0,02. Çakışma notu: yerleşik `quick_estimate` (kind=isi_pompasi) alan ve iklim bölgesinden kaba kapasite verir; `isi_pompasi_secimi` ısı kaybından kapasite, COP, sezonluk COP, tampon tankı, debi ve işletme maliyetini ekler. `temiz_pis_su_hesabi` temiz su boru çapını yalnızca hız sınırıyla bulur; basınç kaybı için yerleşik `pressure_drop` kullanılmalı. Eksikler: pis su havalandırma borusu, çok kollu yatay hat ağı, yağmur suyu; doğalgaz orta basınç (kare farkı) yöntemi, regülatör ve havalandırma seçimi; güneş gölgelenme, eğim ve yön, aylık ışınım verisi, iskonto, vergi, teşvik, akü; ısı pompasında bivalent denge noktası (iklim verisi gerekir) ve sondaj boyutlandırma; kazan tarafında yoğuşmalı kazan ve baca yoğuşması, kaskad, sıvı ve katı yakıt, rüzgar etkisi. |
+| 3 | Claude (geliştirici hesabı, `tam-kaynak` dalı) | S018–S022 | Yalnızca standart kütüphane; Linux'ta Python 3.12 ile 122 eklenti testi geçti, Windows'ta denenmedi. Elle doğrulananlar: 150 kNm, 300x450, fcd 20, fyd 434,8 için As 821 mm2; 120 kN, d 450, phi8 etriye aralığı 124 mm; M20 8.8 kesme 94,1 kN ve çekme 141,1 kN; 5 mm kaynak 1039,2 N/mm; levha kopma 165,9 kN; phi 30 derece için Nq 18,40, Nc 30,14, Ngama 22,40; 500 m2 parsel, TAKS 0,4 için 200 m2. Kullanıcıdan alınır: beton ve çelik dayanımları, yükler, kat yükü, zemin parametreleri, TAKS, KAKS, çekme mesafeleri, otopark yönetmelik oranı. Gömülü varsayılanlar (sonuçta belirtilir): yük katsayıları TS500 1,4G+1,6Q ve EC0 1,35G+1,5Q, açıklık/yükseklik oranları, kolon nü 0,5, standart donatı çapları, çelik yoğunluğu 7850, ISO 898 gerilme alanları, S235/S275/S355 tablosu, taşıma gücü güvenlik katsayısı 3, park yeri 12,5 m2 ve araç başı brüt 25 m2 (tipik, planlama değeri). Eksikler: sismik yük, kolon donatısı, çerçeve çözümü, kayma-burulma, sürtünme birleşimi, kazık temel, sıvılaşma, imar planı notları ve yönetmelik tabloları. |
 |   |   |   |   |
 
 ---
