@@ -151,11 +151,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 |---|---|---|---|
 | S031 | tolerans_gecme_hesabi | ISO 286 tolerans ve geçme tabloları, sıkı/gevşek geçme | ALINDI (Claude geliştirici hesabı) |
 | S032 | kaynak_hesabi | Köşe kaynağı boyutu, dayanım, kaynak sembolleri | ALINDI (Claude geliştirici hesabı) |
-| S033 | yay_hesabi | Basma, çekme, burulma yayı; sertlik ve gerilme | BOŞ |
-| S034 | kayis_kasnak_zincir | Kasnak çapı, kayış uzunluğu, zincir adım ve güç | BOŞ |
-| S035 | hidrolik_pnomatik | Silindir kuvveti, debi, pompa, hava tüketimi, valf seçimi | BOŞ |
-| S036 | yorulma_omur_analizi | S-N eğrisi, Goodman, Miner kümülatif hasar | BOŞ |
-| S037 | titresim_dengeleme | Doğal frekans, kritik hız, balans sınıfı | BOŞ |
+| S033 | yay_hesabi | Basma, çekme, burulma yayı; sertlik ve gerilme | ALINDI (Claude-3) |
+| S034 | kayis_kasnak_zincir | Kasnak çapı, kayış uzunluğu, zincir adım ve güç | ALINDI (Claude-3) |
+| S035 | hidrolik_pnomatik | Silindir kuvveti, debi, pompa, hava tüketimi, valf seçimi | ALINDI (Claude-3) |
+| S036 | yorulma_omur_analizi | S-N eğrisi, Goodman, Miner kümülatif hasar | ALINDI (Claude-3) |
+| S037 | titresim_dengeleme | Doğal frekans, kritik hız, balans sınıfı | ALINDI (Claude-3) |
 | S038 | sonlu_eleman_on_analiz | Basit kafes ve kiriş çözümü (matris yöntemi) | BOŞ |
 | S039 | cnc_gcode_uretici | Delik, cep, kontur için G-kod üretimi ve kontrolü | BOŞ |
 | S040 | talasli_imalat_zaman_maliyet | İşleme süresi, takım ömrü, parça maliyeti | BOŞ |
