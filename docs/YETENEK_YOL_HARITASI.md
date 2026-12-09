@@ -4,7 +4,7 @@ Bu dosya, JARVIS'e yetenek (eklenti) yazan **tüm Claude hesaplarının ortak s�
 Herkes sırayla, sıradaki boş yeteneği alır, yazar, test eder, bu dosyayı günceller ve geri verir.
 
 - Toplam hedef: **115 yetenek**
-- Biten: **27** (S001–S027) ve S033–S037 (toplam 32; S028–S032 başka hesapta)
+- Biten: **27** (S001–S027) ve S033–S042 (toplam 37; S028–S032 başka hesapta)
 - Depo: `https://github.com/sonarmehmet/exe`
 - Eklenti klasörü (depoda): `jarvis/eklentiler/`
 - Kullanıcı eklenti klasörü (isteğe bağlı, depodakinin üstüne yazar): `%APPDATA%\JARVIS V4\plugins\`
@@ -156,11 +156,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S035 | hidrolik_pnomatik | Silindir kuvveti, debi, pompa, hava tüketimi, valf seçimi | BİTTİ |
 | S036 | yorulma_omur_analizi | S-N eğrisi, Goodman, Miner kümülatif hasar | BİTTİ |
 | S037 | titresim_dengeleme | Doğal frekans, kritik hız, balans sınıfı | BİTTİ |
-| S038 | sonlu_eleman_on_analiz | Basit kafes ve kiriş çözümü (matris yöntemi) | ALINDI (Claude-3) |
-| S039 | cnc_gcode_uretici | Delik, cep, kontur için G-kod üretimi ve kontrolü | ALINDI (Claude-3) |
-| S040 | talasli_imalat_zaman_maliyet | İşleme süresi, takım ömrü, parça maliyeti | ALINDI (Claude-3) |
-| S041 | uretim_planlama | İş akışı, tezgah yükü, kapasite ve termin hesabı | ALINDI (Claude-3) |
-| S042 | kalite_kontrol_spc | Cp/Cpk, kontrol kartı, örnekleme planı | ALINDI (Claude-3) |
+| S038 | sonlu_eleman_on_analiz | Basit kafes ve kiriş çözümü (matris yöntemi) | BİTTİ |
+| S039 | cnc_gcode_uretici | Delik, cep, kontur için G-kod üretimi ve kontrolü | BİTTİ |
+| S040 | talasli_imalat_zaman_maliyet | İşleme süresi, takım ömrü, parça maliyeti | BİTTİ |
+| S041 | uretim_planlama | İş akışı, tezgah yükü, kapasite ve termin hesabı | BİTTİ |
+| S042 | kalite_kontrol_spc | Cp/Cpk, kontrol kartı, örnekleme planı | BİTTİ |
 | S043 | malzeme_secimi | Özellik karşılaştırma, ağırlık, maliyet ve uygunluk | BOŞ |
 | S044 | motor_vfd_secimi | Elektrik motoru, sürücü, şalt ve kablo seçimi | BOŞ |
 | S045 | plc_ladder_kod | Ladder/ST mantık üretimi, adres tablosu, I/O listesi | BOŞ |
@@ -269,6 +269,7 @@ Her Claude, bitirdiği turda buraya kısa bir not ekler.
 | 3 | Claude (geliştirici hesabı, `tam-kaynak` dalı) | S018–S022 | Yalnızca standart kütüphane; Linux'ta Python 3.12 ile 122 eklenti testi geçti, Windows'ta denenmedi. Elle doğrulananlar: 150 kNm, 300x450, fcd 20, fyd 434,8 için As 821 mm2; 120 kN, d 450, phi8 etriye aralığı 124 mm; M20 8.8 kesme 94,1 kN ve çekme 141,1 kN; 5 mm kaynak 1039,2 N/mm; levha kopma 165,9 kN; phi 30 derece için Nq 18,40, Nc 30,14, Ngama 22,40; 500 m2 parsel, TAKS 0,4 için 200 m2. Kullanıcıdan alınır: beton ve çelik dayanımları, yükler, kat yükü, zemin parametreleri, TAKS, KAKS, çekme mesafeleri, otopark yönetmelik oranı. Gömülü varsayılanlar (sonuçta belirtilir): yük katsayıları TS500 1,4G+1,6Q ve EC0 1,35G+1,5Q, açıklık/yükseklik oranları, kolon nü 0,5, standart donatı çapları, çelik yoğunluğu 7850, ISO 898 gerilme alanları, S235/S275/S355 tablosu, taşıma gücü güvenlik katsayısı 3, park yeri 12,5 m2 ve araç başı brüt 25 m2 (tipik, planlama değeri). Eksikler: sismik yük, kolon donatısı, çerçeve çözümü, kayma-burulma, sürtünme birleşimi, kazık temel, sıvılaşma, imar planı notları ve yönetmelik tabloları. |
 | 4 | Claude (geliştirici hesabı, `tam-kaynak` dalı) | S023–S027 | Yalnızca standart kütüphane; Linux'ta Python 3.12 ile 144 eklenti testi geçti, Windows'ta denenmedi. Elle doğrulananlar: UA 250 + havalandırma 82,5 = 332,5 W/K, 2500 derece-gün için 19950 kWh; 1000x400 kanal eşdeğer çap 674 mm; 400 mm kanalda 5000 m3/h için 11,05 m/s ve 73,3 Pa dinamik basınç; fan 8000 m3/h, 2000 Pa, verim 0,7 için 6,349 kW; pompa 20 m3/h, 30 mSS, verim 0,65 için 1,635 kW hidrolik güç; tek pompa çalışma noktası 41,32 m3/h; 90/70 ve 60/80 için LMTD 10 K; paralel akış 90/70 ve 20/40 için 47,21 K; NTU 0,717 ve etkinlik 0,417; yaş buhar 2576,6 kJ/kg; flaş buhar yüzde 15,3. Kullanıcıdan alınır: derece-gün, sınıf sınırları, primer ve emisyon katsayıları, fiyat ve yatırım; fan ve pompa eğrileri, verimler, yerel kayıp K; eşanjör U, F ve plaka alanı; buhar tablosu değerleri (hf, hfg, hg, doyma sıcaklığı, cp), yakıt alt ısıl değeri ve kayıp yüzdeleri. Gömülü varsayılanlar (sonuçta belirtilir): hava ısıl kapasitesi 0,33 Wh/m3K, hava yoğunluğu 1,2, viskozite 1,5e-5, kanal pürüzlülüğü 0,09 mm (Swamee-Jain), su cp 4,186, su yoğunluğu 1000, sistem eğrisi debi karesiyle. Buhar için tablo gömülmedi (kasıtlı): özellikler kullanıcıdan alınır. Eksikler: aylık yöntem ve soğutma ihtiyacı, kanal ağı (dallı) hesabı, fan yasaları ve devir değişimi, NPSH, kavitasyon, kirlenme payı ve çok geçişli F hesabı, kızgın buhar tablosu ve basınçtan doyma özelliği, blöf ve ekonomizer. |
 | 5 | Claude-3 (Claude Code oturumu, `tam-kaynak` dalı) | S033–S037 | Yalnızca standart kütüphane; her işlem elle hesaplanan değerlerle doğrulandı (yay k 4,822 N/mm, kayış boyu 1476,2 mm, silindir itme 27143 N, Goodman 2,31 ve 211846 çevrim, kritik hız 2798 devir/dk). Varsayılanlar çıktıda yazar: hidrolik verim 0,9, hacimsel 0,95, atmosfer 1,013 bar; yorulmada Se' = 0,5 Sut ve f = 0,9; titreşimde E 210000 MPa, sönüm 0,05. Malzeme, G sınıfı, Marin ve Kt değerleri kullanıcıdan gelir. Eksikler: jiroskopik etki, yatak esnekliği, Windows'ta deneme. |
+| 6 | Claude-3 (Claude Code oturumu, `tam-kaynak` dalı) | S038–S042 | Yalnızca standart kütüphane; Linux'ta Python 3.12 ile 182 eklenti testi geçti, Windows'ta denenmedi. Elle doğrulananlar: kafes tek çubuk ux 0,4762 mm, üçgen kafes ±7071 ve 5000 N, konsol 0,1667 mm, basit kiriş 1,0417 mm; G-kod kontrolü 165 mm kesme, 18 mm hızlı, 0,57 dk; Taylor n 0,25, C 355,7; maliyet 165,00; kapasite 897,6 saat, 4488 adet; Cpk 0,867, 4998 ppm, UCL 52,94; kabul olasılığı 0,7358. Varsayılanlar çıktıda yazar (E 210000 MPa, güvenli Z 5, R 2, günde 8 saat, kullanım yüzde 85). Kesme hızı, kc, Taylor, ücret ve fiyatlar kullanıcıdan gelir; Xbar-R katsayıları (n 2-10) gömülüdür. G-kod genel dildir, post-prosesör ve simülasyonla doğrulanmalı. Eksikler: kafeste burkulma ve 3B yok, G-kodda daire (G2/G3) ve helis dalma yok, çizelgelemede iş sıralaması yok. |
 |   |   |   |   |
 
 ---

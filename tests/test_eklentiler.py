@@ -12,7 +12,8 @@ ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hes
          "temiz_pis_su_hesabi", "dogalgaz_tesisati_hesabi", "gunes_enerjisi_tasarimi", "isi_pompasi_secimi", "kazan_baca_hesabi",
          "yapi_statik_on_boyut", "betonarme_donati_hesabi", "celik_baglanti_hesabi", "zemin_temel_on_hesap", "mimari_alan_imar_hesabi",
          "enerji_verimliligi_hesabi", "fan_kanal_secimi", "pompa_egrisi_calisma_noktasi", "esanjor_hesabi", "buhar_termodinamik_tablo",
-         "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme"]
+         "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme",
+         "sonlu_eleman_on_analiz", "cnc_gcode_uretici", "talasli_imalat_zaman_maliyet", "uretim_planlama", "kalite_kontrol_spc"]
 _CACHE = {}
 
 
@@ -1014,6 +1015,155 @@ class TitresimTesti(unittest.TestCase):
     def test_izolasyon(self):
         self.assertIn("yüzde 95,3", cagir(self.A, islem="izolasyon", calisma_devri=1500, dogal_frekans_hz=5))
         self.assertIn("izolasyon yok", cagir(self.A, islem="izolasyon", calisma_devri=300, dogal_frekans_hz=5))
+
+
+class SonluElemanTesti(unittest.TestCase):
+    A = "sonlu_eleman_on_analiz"
+    UCGEN = dict(dugumler=[{"x": 0, "y": 0}, {"x": 2000, "y": 0}, {"x": 1000, "y": 1000}],
+                 elemanlar=[{"a": 1, "b": 3, "A_mm2": 500}, {"a": 2, "b": 3, "A_mm2": 500}, {"a": 1, "b": 2, "A_mm2": 500}],
+                 mesnetler=[{"dugum": 1, "x": True, "y": True}, {"dugum": 2, "y": True}], yukler=[{"dugum": 3, "fy": -10000}])
+
+    def test_tek_cubuk(self):
+        out = cagir(self.A, islem="kafes", dugumler=[{"x": 0, "y": 0}, {"x": 1000, "y": 0}], elemanlar=[{"a": 1, "b": 2, "A_mm2": 100}],
+                    mesnetler=[{"dugum": 1, "x": True, "y": True}, {"dugum": 2, "y": True}], yukler=[{"dugum": 2, "fx": 10000}])
+        self.assertIn("ux 0,4762", out)
+        self.assertIn("10000,0 N (çekme)", out)
+
+    def test_ucgen_kafes(self):
+        out = cagir(self.A, islem="kafes", **self.UCGEN)
+        self.assertIn("-7071,1 N (basma)", out)
+        self.assertIn("5000,0 N (çekme)", out)
+
+    def test_konsol_ve_basit_kiris(self):
+        out = cagir(self.A, islem="kiris", dugumler=[{"x": 0}, {"x": 1000}], elemanlar=[{"a": 1, "b": 2, "EI": 2e12}], mesnetler=[{"dugum": 1, "w": 1, "teta": 1}], yukler=[{"dugum": 2, "p": 1000}])
+        self.assertIn("w 0,1667", out)
+        self.assertIn("teta 0,000250", out)
+        out = cagir(self.A, islem="kiris", dugumler=[{"x": 0}, {"x": 1000}, {"x": 2000}], elemanlar=[{"a": 1, "b": 2, "EI": 2e12, "q": 10}, {"a": 2, "b": 3, "EI": 2e12, "q": 10}],
+                    mesnetler=[{"dugum": 1, "w": 1}, {"dugum": 3, "w": 1}])
+        self.assertIn("w 1,0417", out)
+
+    def test_hata(self):
+        self.assertIn("kararsız", cagir(self.A, islem="kiris", dugumler=[{"x": 0}, {"x": 1000}], elemanlar=[{"a": 1, "b": 2, "EI": 2e12}], mesnetler=[{"dugum": 1, "w": 1}]))
+        self.assertIn("gerekli", cagir(self.A, islem="kafes"))
+
+
+class CncGkodTesti(unittest.TestCase):
+    A = "cnc_gcode_uretici"
+
+    def test_delik(self):
+        out = cagir(self.A, islem="delik", noktalar=[{"x": 10, "y": 10}, {"x": 50, "y": 10}], derinlik_mm=15, paso_mm=5, ilerleme_mm_dk=120, devir=2500)
+        self.assertIn("G98 G83 X10 Y10 Z-15 R2 Q5 F120", out)
+        self.assertIn("\nX50 Y10\nG80", out)
+
+    def test_cep(self):
+        out = cagir(self.A, islem="cep", cep_x_mm=0, cep_y_mm=0, cep_genislik_mm=40, cep_yukseklik_mm=30, derinlik_mm=6, paso_mm=3,
+                    takim_capi_mm=8, yanal_adim_mm=4, ilerleme_mm_dk=400, devir=6000)
+        self.assertIn("2 kademe", out)
+        self.assertIn("G0 X4 Y4", out)
+        self.assertIn("G1 Z-6 F200", out)
+
+    def test_kontur_kontrol(self):
+        out = cagir(self.A, islem="kontur", noktalar=[[0, 0], [50, 0], [50, 30], [0, 30]], kapali=True, derinlik_mm=4, ilerleme_mm_dk=300, devir=5000, kompanzasyon="sol", takim_capi_mm=6)
+        self.assertIn("G41 D1 X50 Y0 F300", out)
+        kod = out.split("G-kod:\n")[1]
+        k = cagir(self.A, islem="kontrol", gcode=kod, hizli_mm_dk=5000)
+        self.assertIn("toplam kesme yolu 165,0 mm, hızlı yol 18,0 mm", k)
+        self.assertIn("0,57 dakika", k)
+        self.assertIn("sorun görülmedi", k)
+
+    def test_kontrol_uyarilari(self):
+        out = cagir(self.A, islem="kontrol", gcode="G0 X0 Y0 Z-5\nG0 X10\nG1 X20\n")
+        self.assertIn("malzemeye çarpma", out)
+        self.assertIn("mil dönmeden", out)
+        self.assertIn("program sonu", out)
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="cep", cep_genislik_mm=5))
+        self.assertIn("küçük", cagir(self.A, islem="cep", cep_x_mm=0, cep_y_mm=0, cep_genislik_mm=5, cep_yukseklik_mm=30, derinlik_mm=2, takim_capi_mm=8, ilerleme_mm_dk=300, devir=3000))
+
+
+class TalasliImalatTesti(unittest.TestCase):
+    A = "talasli_imalat_zaman_maliyet"
+
+    def test_devir_sure(self):
+        self.assertIn("1592 dev/dk", cagir(self.A, islem="devir", cap_mm=20, kesme_hizi_m_dk=100))
+        self.assertIn("1,000 dk", cagir(self.A, islem="sure", tur="tornalama", boy_mm=100, ilerleme_mm_dev=0.2, devir=1000, paso_sayisi=2))
+        self.assertIn("0,500 dk", cagir(self.A, islem="sure", tur="frezeleme", boy_mm=200, dis_sayisi=4, dis_basina_ilerleme_mm=0.05, devir=2000))
+        self.assertIn("0,200 dk", cagir(self.A, islem="sure", tur="delme", boy_mm=30, ilerleme_mm_dev=0.15, devir=1000))
+
+    def test_guc(self):
+        self.assertIn("kesme gücü 2,000 kW", cagir(self.A, islem="guc", tur="tornalama", kesme_derinligi_mm=2, ilerleme_mm_dev=0.2, kesme_hizi_m_dk=150, ozgul_kesme_kuvveti_n_mm2=2000))
+        self.assertIn("kesme gücü 0,667 kW", cagir(self.A, islem="guc", tur="frezeleme", kesme_derinligi_mm=5, kesme_genisligi_mm=10, dis_sayisi=4, dis_basina_ilerleme_mm=0.05, devir=2000, ozgul_kesme_kuvveti_n_mm2=2000))
+
+    def test_taylor(self):
+        self.assertIn("16,0 dk", cagir(self.A, islem="takim_omru", taylor_c=300, taylor_n=0.25, kesme_hizi_m_dk=150))
+        out = cagir(self.A, islem="takim_omru", v1=200, t1=10, v2=100, t2=160, istenen_omur_dk=60)
+        self.assertIn("n 0,2500", out)
+        self.assertIn("127,8 m/dk", out)
+
+    def test_maliyet(self):
+        self.assertIn("Parça maliyeti 165,00", cagir(self.A, islem="maliyet", parti_adedi=20, malzeme_fiyati=50, hazirlik_dk=60, islem_dk=5, yardimci_dk=1, saat_ucreti=600, takim_fiyati=200, takim_omru_dk=40))
+        self.assertIn("gerekli", cagir(self.A, islem="maliyet", parti_adedi=20))
+        self.assertIn("takım ömrü", cagir(self.A, islem="maliyet", parti_adedi=20, malzeme_fiyati=50, islem_dk=5, saat_ucreti=600, takim_fiyati=200))
+
+
+class UretimPlanlamaTesti(unittest.TestCase):
+    A = "uretim_planlama"
+
+    def test_kapasite(self):
+        out = cagir(self.A, islem="kapasite", tezgah_sayisi=3, vardiya_sayisi=2, parca_dk=12)
+        self.assertIn("897,6 makine saati", out)
+        self.assertIn("4488 adet", out)
+
+    def test_yuk(self):
+        out = cagir(self.A, islem="tezgah_yuku", vardiya_sayisi=1, isler=[
+            {"ad": "A", "adet": 100, "islem_dk": 6, "hazirlik_dk": 60, "tezgah": "CNC1"}, {"ad": "B", "adet": 50, "islem_dk": 10, "hazirlik_dk": 30, "tezgah": "CNC1"},
+            {"ad": "C", "adet": 400, "islem_dk": 20, "tezgah": "Torna"}])
+        self.assertIn("CNC1: 19,83 saat", out)
+        self.assertIn("Torna: 133,33 saat, doluluk yüzde 89,1", out)
+        out = cagir(self.A, islem="tezgah_yuku", vardiya_sayisi=1, isler=[{"ad": "C", "adet": 600, "islem_dk": 20, "tezgah": "Torna"}])
+        self.assertIn("Kapasiteyi aşan", out)
+
+    def test_hat(self):
+        out = cagir(self.A, islem="hat_akisi", operasyonlar_dk=[4, 6, 3], parti_adedi=10)
+        self.assertIn("Darboğaz 2. operasyon", out)
+        self.assertIn("yüzde 72,2", out)
+        self.assertIn("130,0 dk", out)
+        self.assertIn("67,0 dk", out)
+
+    def test_termin(self):
+        out = cagir(self.A, islem="termin", parti_adedi=500, islem_dk=8, hazirlik_dk=90, tezgah_sayisi=2, baslangic="2026-12-09", tatiller=["2026-12-14"])
+        self.assertIn("6 iş günü", out)
+        self.assertIn("tahmini bitiş 2026-12-17", out)
+        self.assertIn("YYYY", cagir(self.A, islem="termin", parti_adedi=5, islem_dk=1, baslangic="dun"))
+
+
+class KaliteSpcTesti(unittest.TestCase):
+    A = "kalite_kontrol_spc"
+
+    def test_yetenek(self):
+        out = cagir(self.A, islem="yetenek", usl=10.15, lsl=9.85, ortalama=10.02, sigma=0.05)
+        self.assertIn("Cp 1,000, Cpk 0,867", out)
+        self.assertIn("4998 ppm", out)
+
+    def test_xbar_r(self):
+        out = cagir(self.A, islem="xbar_r", altgruplar=[[49, 50, 51, 52, 48], [50, 53, 47, 50, 50], [51, 50, 49, 52, 50], [50, 50, 48, 54, 50]])
+        self.assertIn("merkez 50,2000, UCL 52,9408", out)
+        self.assertIn("merkez 4,7500, UCL 10,0415", out)
+        self.assertIn("Sınır dışı nokta yok", out)
+
+    def test_p_karti(self):
+        out = cagir(self.A, islem="p_karti", hatali_sayilari=[3, 5, 4, 2, 6, 4, 12], ornek_buyuklugu=100)
+        self.assertIn("7. örnek", out)
+
+    def test_ornekleme(self):
+        out = cagir(self.A, islem="ornekleme", n=50, c=1, hata_oranlari=[0.02], parti_buyuklugu=1000)
+        self.assertIn("kabul olasılığı 0,7358", out)
+        self.assertIn("yüzde 1,398", out)
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="yetenek"))
+        self.assertIn("aynı olmalı", cagir(self.A, islem="xbar_r", altgruplar=[[1, 2], [1, 2, 3]]))
 
 
 class YukleyiciTesti(unittest.TestCase):
