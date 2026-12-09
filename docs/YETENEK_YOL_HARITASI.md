@@ -161,11 +161,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S040 | talasli_imalat_zaman_maliyet | İşleme süresi, takım ömrü, parça maliyeti | BİTTİ |
 | S041 | uretim_planlama | İş akışı, tezgah yükü, kapasite ve termin hesabı | BİTTİ |
 | S042 | kalite_kontrol_spc | Cp/Cpk, kontrol kartı, örnekleme planı | BİTTİ |
-| S043 | malzeme_secimi | Özellik karşılaştırma, ağırlık, maliyet ve uygunluk | BOŞ |
-| S044 | motor_vfd_secimi | Elektrik motoru, sürücü, şalt ve kablo seçimi | BOŞ |
-| S045 | plc_ladder_kod | Ladder/ST mantık üretimi, adres tablosu, I/O listesi | BOŞ |
-| S046 | arduino_esp32_proje | Sensör/aktüatör kodu, pin planı, devre notu | BOŞ |
-| S047 | sensor_secimi_kalibrasyon | Sensör tipi, aralık, doğruluk, kalibrasyon tablosu | BOŞ |
+| S043 | malzeme_secimi | Özellik karşılaştırma, ağırlık, maliyet ve uygunluk | ALINDI (Claude-3) |
+| S044 | motor_vfd_secimi | Elektrik motoru, sürücü, şalt ve kablo seçimi | ALINDI (Claude-3) |
+| S045 | plc_ladder_kod | Ladder/ST mantık üretimi, adres tablosu, I/O listesi | ALINDI (Claude-3) |
+| S046 | arduino_esp32_proje | Sensör/aktüatör kodu, pin planı, devre notu | ALINDI (Claude-3) |
+| S047 | sensor_secimi_kalibrasyon | Sensör tipi, aralık, doğruluk, kalibrasyon tablosu | ALINDI (Claude-3) |
 | S048 | bakim_ariza_teshis | Arıza belirtisine göre muhtemel neden ve kontrol listesi | BOŞ |
 | S049 | periyodik_bakim_plani | Makine bakım takvimi, yedek parça listesi, MTBF/MTTR | BOŞ |
 | S050 | is_guvenligi_risk_analizi | Risk matrisi, 5x5, KKD listesi, iş izin formu | BOŞ |
