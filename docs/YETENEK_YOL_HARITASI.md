@@ -156,11 +156,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S035 | hidrolik_pnomatik | Silindir kuvveti, debi, pompa, hava tüketimi, valf seçimi | BİTTİ |
 | S036 | yorulma_omur_analizi | S-N eğrisi, Goodman, Miner kümülatif hasar | BİTTİ |
 | S037 | titresim_dengeleme | Doğal frekans, kritik hız, balans sınıfı | BİTTİ |
-| S038 | sonlu_eleman_on_analiz | Basit kafes ve kiriş çözümü (matris yöntemi) | BOŞ |
-| S039 | cnc_gcode_uretici | Delik, cep, kontur için G-kod üretimi ve kontrolü | BOŞ |
-| S040 | talasli_imalat_zaman_maliyet | İşleme süresi, takım ömrü, parça maliyeti | BOŞ |
-| S041 | uretim_planlama | İş akışı, tezgah yükü, kapasite ve termin hesabı | BOŞ |
-| S042 | kalite_kontrol_spc | Cp/Cpk, kontrol kartı, örnekleme planı | BOŞ |
+| S038 | sonlu_eleman_on_analiz | Basit kafes ve kiriş çözümü (matris yöntemi) | ALINDI (Claude-3) |
+| S039 | cnc_gcode_uretici | Delik, cep, kontur için G-kod üretimi ve kontrolü | ALINDI (Claude-3) |
+| S040 | talasli_imalat_zaman_maliyet | İşleme süresi, takım ömrü, parça maliyeti | ALINDI (Claude-3) |
+| S041 | uretim_planlama | İş akışı, tezgah yükü, kapasite ve termin hesabı | ALINDI (Claude-3) |
+| S042 | kalite_kontrol_spc | Cp/Cpk, kontrol kartı, örnekleme planı | ALINDI (Claude-3) |
 | S043 | malzeme_secimi | Özellik karşılaştırma, ağırlık, maliyet ve uygunluk | BOŞ |
 | S044 | motor_vfd_secimi | Elektrik motoru, sürücü, şalt ve kablo seçimi | BOŞ |
 | S045 | plc_ladder_kod | Ladder/ST mantık üretimi, adres tablosu, I/O listesi | BOŞ |
