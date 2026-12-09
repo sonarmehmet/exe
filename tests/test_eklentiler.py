@@ -11,7 +11,8 @@ DIR = Path(__file__).resolve().parent.parent / "jarvis" / "eklentiler"
 ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hesabi", "isi_yalitimi_hesabi", "yangin_tesisati_hesabi",
          "temiz_pis_su_hesabi", "dogalgaz_tesisati_hesabi", "gunes_enerjisi_tasarimi", "isi_pompasi_secimi", "kazan_baca_hesabi",
          "yapi_statik_on_boyut", "betonarme_donati_hesabi", "celik_baglanti_hesabi", "zemin_temel_on_hesap", "mimari_alan_imar_hesabi",
-         "enerji_verimliligi_hesabi", "fan_kanal_secimi", "pompa_egrisi_calisma_noktasi", "esanjor_hesabi", "buhar_termodinamik_tablo"]
+         "enerji_verimliligi_hesabi", "fan_kanal_secimi", "pompa_egrisi_calisma_noktasi", "esanjor_hesabi", "buhar_termodinamik_tablo",
+         "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme"]
 _CACHE = {}
 
 
@@ -926,6 +927,93 @@ class BuharTesti(unittest.TestCase):
     def test_hata(self):
         self.assertIn("gerekli", cagir(self.A, islem="entalpi", hf_kj_kg=762.8))
         self.assertIn("birimi", cagir(self.A, islem="isi_yuku", debi=5, debi_birimi="x", h_cikis_kj_kg=2778, h_giris_kj_kg=420))
+
+
+class YayTesti(unittest.TestCase):
+    A = "yay_hesabi"
+
+    def test_sertlik(self):
+        self.assertIn("4,822 N/mm", cagir(self.A, islem="sertlik", tel_cap_mm=2, sarim_cap_mm=16, aktif_sarim=8, g_mpa=79000))
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="burkulma", tel_cap_mm=2, sarim_cap_mm=16, aktif_sarim=8, g_mpa=79000, serbest_boy_mm=40))
+
+
+class KayisKasnakTesti(unittest.TestCase):
+    A = "kayis_kasnak_zincir"
+
+    def test_devir_orani(self):
+        out = cagir(self.A, islem="devir_orani", d1_mm=100, d2_mm=200, n1_devir=1450)
+        self.assertIn("725,0 dev/dk", out)
+        self.assertIn("7,59 m/s", out)
+
+    def test_kayis_uzunlugu(self):
+        out = cagir(self.A, islem="kayis_uzunlugu", d1_mm=100, d2_mm=200, eksen_mm=500)
+        self.assertIn("1476,2 mm", out)
+        self.assertIn("168,5 derece", out)
+
+
+class HidrolikPnomatikTesti(unittest.TestCase):
+    A = "hidrolik_pnomatik"
+
+    def test_kuvvet(self):
+        out = cagir(self.A, islem="silindir_kuvveti", piston_mm=80, mil_mm=40, basinc_bar=60)
+        self.assertIn("27143 N", out)
+        self.assertIn("20358 N", out)
+
+    def test_debi(self):
+        out = cagir(self.A, islem="silindir_debisi", piston_mm=80, mil_mm=40, hiz_mms=100)
+        self.assertIn("30,16 L/dk", out)
+        self.assertIn("22,62 L/dk", out)
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="silindir_kuvveti", piston_mm=80))
+
+
+class YorulmaTesti(unittest.TestCase):
+    A = "yorulma_omur_analizi"
+
+    def test_sinir(self):
+        self.assertIn("Se 216,0 MPa", cagir(self.A, islem="sinir_hesabi", sut_mpa=600, ka=0.8, kb=0.9))
+
+    def test_emniyet_katsayilari(self):
+        self.assertIn("Goodman emniyet katsayısı 2,31", cagir(self.A, islem="emniyet_katsayisi", sut_mpa=600, genlik_mpa=80, ortalama_mpa=100))
+        self.assertIn("Gerber emniyet katsayısı 2,88", cagir(self.A, islem="emniyet_katsayisi", sut_mpa=600, genlik_mpa=80, ortalama_mpa=100, kriter="gerber"))
+
+    def test_omur(self):
+        self.assertIn("364,9 MPa", cagir(self.A, islem="omur_hesabi", sut_mpa=600, cevrim=100000))
+        self.assertIn("211846 çevrim", cagir(self.A, islem="omur_hesabi", sut_mpa=600, se_mpa=200, genlik_mpa=250))
+        self.assertIn("sonsuz ömür", cagir(self.A, islem="omur_hesabi", sut_mpa=600, genlik_mpa=250))
+
+    def test_miner(self):
+        out = cagir(self.A, islem="miner", sut_mpa=600, se_mpa=200,
+                    bloklar=[{"ad": "A", "tekrar": 10000, "genlik_mpa": 300}, {"ad": "B", "tekrar": 50000, "omur": 1e6}])
+        self.assertIn("D 0,2177", out)
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="emniyet_katsayisi"))
+
+
+class TitresimTesti(unittest.TestCase):
+    A = "titresim_dengeleme"
+
+    def test_dogal_frekans(self):
+        self.assertIn("10,07 Hz", cagir(self.A, islem="dogal_frekans", rijitlik_n_mm=200, kutle_kg=50))
+        self.assertIn("15,76 Hz", cagir(self.A, islem="dogal_frekans", kutle_kg=50, statik_cokme_mm=1))
+
+    def test_kritik_hiz(self):
+        out = cagir(self.A, islem="kritik_hiz", mil_capi_mm=30, mesnet_mesafesi_mm=600, disk_kutlesi_kg=20, calisma_devri=3000)
+        self.assertIn("2798 devir/dk", out)
+        self.assertIn("rezonans riski", out)
+
+    def test_balans(self):
+        out = cagir(self.A, islem="balans", g_sinifi=6.3, calisma_devri=3000, kutle_kg=15)
+        self.assertIn("20,05 µm", out)
+        self.assertIn("300,8 g mm", out)
+
+    def test_izolasyon(self):
+        self.assertIn("yüzde 95,3", cagir(self.A, islem="izolasyon", calisma_devri=1500, dogal_frekans_hz=5))
+        self.assertIn("izolasyon yok", cagir(self.A, islem="izolasyon", calisma_devri=300, dogal_frekans_hz=5))
 
 
 class YukleyiciTesti(unittest.TestCase):
