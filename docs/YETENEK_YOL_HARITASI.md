@@ -192,13 +192,13 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S061 | dosya_yonetimi | Toplu yeniden adlandırma, türe göre düzenleme, kopya bulma | BOŞ |
 | S062 | yedekleme_senkron | Klasör yedekleme, artımlı kopya, geri yükleme kontrolü | BİTTİ |
 | S063 | arsiv_islemleri | Zip/7z/tar oluşturma ve çıkarma, arşiv içeriği listeleme | BİTTİ |
-| S064 | pdf_islemleri | PDF birleştir/böl/döndür, metin çıkar, sıkıştır | BOŞ |
-| S065 | ocr_metin_cikarma | Görselden ve taranmış PDF'den metin çıkarma | BOŞ |
-| S066 | gorsel_duzenleme | Boyutlandırma, format çevirme, kırpma, filigran | BOŞ |
-| S067 | ses_video_donusturme | ffmpeg ile format çevirme, kırpma, ses çıkarma | BOŞ |
+| S064 | pdf_islemleri | PDF birleştir/böl/döndür, metin çıkar, sıkıştır | ALINDI (Claude-3) |
+| S065 | ocr_metin_cikarma | Görselden ve taranmış PDF'den metin çıkarma | ALINDI (Claude-3) |
+| S066 | gorsel_duzenleme | Boyutlandırma, format çevirme, kırpma, filigran | ALINDI (Claude-3) |
+| S067 | ses_video_donusturme | ffmpeg ile format çevirme, kırpma, ses çıkarma | ALINDI (Claude-3) |
 | S068 | pencere_yonetimi | Pencere listele, odakla, yerleştir, ekranlar arası taşı | BOŞ |
 | S069 | gorev_zamanlayici | Zamanlı görev, tekrarlı iş, geri sayım | BOŞ |
-| S070 | hatirlatici_ajanda | Hatırlatıcı, yapılacaklar, takvim notları | BOŞ |
+| S070 | hatirlatici_ajanda | Hatırlatıcı, yapılacaklar, takvim notları | ALINDI (Claude-3) |
 | S071 | sistem_bakim_temizlik | Geçici dosya, disk analizi, başlangıç programları (silme onaylı) | BOŞ |
 | S072 | ag_tanilama | Ping, DNS, port, hız, Wi-Fi sorun giderme | BOŞ |
 | S073 | yazilim_kurulum_guncelleme | winget ile arama, kurma, güncelleme listesi (onaylı) | BOŞ |
