@@ -181,17 +181,17 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S055 | uc_boyutlu_baski_hazirlik | Dilimleme ayarı, malzeme, destek ve süre tahmini | BİTTİ |
 | S056 | pdf_cizim_okuma | PDF çizimden metin ve tablo çıkarma, antet bilgisi | BİTTİ |
 | S057 | metraj_kesif_cikarma | Kalem kalem metraj, birim fiyat çarpımı, kesif tablosu | BİTTİ |
-| S058 | birim_fiyat_analizi | Analiz formu: malzeme + işçilik + makine + genel gider | BOŞ |
-| S059 | hakedis_hazirlama | Hakediş cetveli, kesintiler, fiyat farkı hesabı | BOŞ |
-| S060 | is_programi_gantt | Gantt, kritik yol, bağımlılık ve süre hesabı | BOŞ |
+| S058 | birim_fiyat_analizi | Analiz formu: malzeme + işçilik + makine + genel gider | ALINDI (Claude-3) |
+| S059 | hakedis_hazirlama | Hakediş cetveli, kesintiler, fiyat farkı hesabı | ALINDI (Claude-3) |
+| S060 | is_programi_gantt | Gantt, kritik yol, bağımlılık ve süre hesabı | ALINDI (Claude-3) |
 
 ### E) Bilgisayar, dosya, otomasyon
 
 | No | Eklenti adı | Kapsam | Durum |
 |---|---|---|---|
 | S061 | dosya_yonetimi | Toplu yeniden adlandırma, türe göre düzenleme, kopya bulma | BOŞ |
-| S062 | yedekleme_senkron | Klasör yedekleme, artımlı kopya, geri yükleme kontrolü | BOŞ |
-| S063 | arsiv_islemleri | Zip/7z/tar oluşturma ve çıkarma, arşiv içeriği listeleme | BOŞ |
+| S062 | yedekleme_senkron | Klasör yedekleme, artımlı kopya, geri yükleme kontrolü | ALINDI (Claude-3) |
+| S063 | arsiv_islemleri | Zip/7z/tar oluşturma ve çıkarma, arşiv içeriği listeleme | ALINDI (Claude-3) |
 | S064 | pdf_islemleri | PDF birleştir/böl/döndür, metin çıkar, sıkıştır | BOŞ |
 | S065 | ocr_metin_cikarma | Görselden ve taranmış PDF'den metin çıkarma | BOŞ |
 | S066 | gorsel_duzenleme | Boyutlandırma, format çevirme, kırpma, filigran | BOŞ |
