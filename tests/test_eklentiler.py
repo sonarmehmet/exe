@@ -13,7 +13,8 @@ ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hes
          "yapi_statik_on_boyut", "betonarme_donati_hesabi", "celik_baglanti_hesabi", "zemin_temel_on_hesap", "mimari_alan_imar_hesabi",
          "enerji_verimliligi_hesabi", "fan_kanal_secimi", "pompa_egrisi_calisma_noktasi", "esanjor_hesabi", "buhar_termodinamik_tablo",
          "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme",
-         "sonlu_eleman_on_analiz", "cnc_gcode_uretici", "talasli_imalat_zaman_maliyet", "uretim_planlama", "kalite_kontrol_spc"]
+         "sonlu_eleman_on_analiz", "cnc_gcode_uretici", "talasli_imalat_zaman_maliyet", "uretim_planlama", "kalite_kontrol_spc",
+         "malzeme_secimi", "motor_vfd_secimi", "plc_ladder_kod", "arduino_esp32_proje", "sensor_secimi_kalibrasyon"]
 _CACHE = {}
 
 
@@ -1164,6 +1165,179 @@ class KaliteSpcTesti(unittest.TestCase):
     def test_hata(self):
         self.assertIn("gerekli", cagir(self.A, islem="yetenek"))
         self.assertIn("aynı olmalı", cagir(self.A, islem="xbar_r", altgruplar=[[1, 2], [1, 2, 3]]))
+
+
+class MalzemeSecimiTesti(unittest.TestCase):
+    A = "malzeme_secimi"
+    M = [{"ad": "Celik", "yogunluk_kg_m3": 7850, "akma_mpa": 250, "e_mpa": 210000, "fiyat_kg": 40},
+         {"ad": "Alu", "yogunluk_kg_m3": 2700, "akma_mpa": 270, "e_mpa": 70000, "fiyat_kg": 120},
+         {"ad": "Titan", "yogunluk_kg_m3": 4500, "akma_mpa": 880, "e_mpa": 114000, "fiyat_kg": 600}]
+
+    def test_agirlik(self):
+        out = cagir(self.A, islem="agirlik", sekil="plaka", en_mm=1000, boy_mm=500, kalinlik_mm=10, yogunluk_kg_m3=7850, fiyat_kg=40)
+        self.assertIn("39,250 kg", out)
+        self.assertIn("1570,00", out)
+        self.assertIn("2,466 kg", cagir(self.A, islem="agirlik", sekil="mil", cap_mm=20, boy_mm=1000, yogunluk_kg_m3=7850))
+        self.assertIn("3,477 kg", cagir(self.A, islem="agirlik", sekil="boru", cap_mm=50, et_mm=3, boy_mm=1000, yogunluk_kg_m3=7850))
+        self.assertIn("2,740 kg", cagir(self.A, islem="agirlik", sekil="mil", cap_mm=20, boy_mm=1000, yogunluk_kg_m3=7850, fire_yuzde=10))
+
+    def test_karsilastir(self):
+        out = cagir(self.A, islem="karsilastir", malzemeler=self.M)
+        self.assertIn("Titan 195,56, Alu 100,00, Celik 31,85", out)
+        self.assertIn("Alu 3,10", out)
+        out = cagir(self.A, islem="karsilastir", malzemeler=self.M, filtreler=[{"ozellik": "akma_mpa", "en_az": 260}],
+                    kriterler=[{"ozellik": "akma_mpa", "agirlik": 2}, {"ozellik": "fiyat_kg", "agirlik": 1, "yon": "enk"}])
+        self.assertIn("Titan 73,3, Alu 53,8", out)
+        self.assertIn("Elenenler: Celik", out)
+
+    def test_hata(self):
+        self.assertIn("Filtrelere uyan malzeme yok", cagir(self.A, islem="karsilastir", malzemeler=self.M, filtreler=[{"ozellik": "akma_mpa", "en_az": 2000}]))
+        self.assertIn("En az iki aday", cagir(self.A, islem="karsilastir", malzemeler=self.M[:1]))
+        self.assertIn("gerekli", cagir(self.A, islem="agirlik", sekil="plaka"))
+
+
+class MotorVfdTesti(unittest.TestCase):
+    A = "motor_vfd_secimi"
+
+    def test_guc(self):
+        out = cagir(self.A, islem="guc", tork_nm=50, devir=1450)
+        self.assertIn("mil gücü 7,592 kW", out)
+        self.assertIn("8,730 kW", out)
+        self.assertIn("11,00 kW", out)
+        self.assertIn("9,00 kW (verilen liste)", cagir(self.A, islem="guc", mil_gucu_kw=7.5, standart_guclar_kw=[5, 7.5, 9, 11]))
+        self.assertIn("yetmiyor", cagir(self.A, islem="guc", mil_gucu_kw=500))
+
+    def test_akim(self):
+        out = cagir(self.A, islem="akim", guc_kw=7.5)
+        self.assertIn("nominal akım 14,15 A", out)
+        self.assertIn("doğrudan yol 84,9 A", out)
+        self.assertIn("yıldız-üçgen 28,3 A", out)
+        self.assertIn("42,5 A", out)
+
+    def test_surucu(self):
+        out = cagir(self.A, islem="surucu", guc_kw=7.5, asiri_yuk_orani=1.5)
+        self.assertIn("en az 15,57 A", out)
+        self.assertIn("en az 21,23 A", out)
+
+    def test_kablo(self):
+        out = cagir(self.A, islem="kablo_dusumu", guc_kw=7.5, kesit_mm2=2.5, uzunluk_m=50)
+        self.assertIn("9,43 V", out)
+        self.assertIn("yüzde 2,36", out)
+        self.assertIn("aşılıyor", cagir(self.A, islem="kablo_dusumu", guc_kw=7.5, kesit_mm2=1.5, uzunluk_m=100))
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="akim"))
+
+
+class PlcLadderTesti(unittest.TestCase):
+    A = "plc_ladder_kod"
+
+    def test_motor(self):
+        out = cagir(self.A, islem="st_kod", sablon="motor_baslat_durdur")
+        self.assertIn("Motor_1 := (Start_PB OR Motor_1) AND Stop_PB AND Termik_OK;", out)
+        out = cagir(self.A, islem="st_kod", sablon="motor_baslat_durdur", motor_adi="Fan", durdur_nc=False)
+        self.assertIn("Fan := (Start_PB OR Fan) AND NOT Stop_PB AND Termik_OK;", out)
+
+    def test_yildiz_ucgen(self):
+        out = cagir(self.A, islem="st_kod", sablon="yildiz_ucgen")
+        self.assertIn("T_Yildiz(IN := Motor_1_Calis, PT := T#5s);", out)
+        self.assertIn("T_Ucgen(IN := Motor_1_Calis, PT := T#5100ms);", out)
+        self.assertIn("K_Ucgen := K_Ana AND T_Ucgen.Q AND NOT K_Yildiz;", out)
+
+    def test_diger_sablonlar(self):
+        self.assertIn("Pompa := (Seviye_Alt OR Pompa) AND NOT Seviye_Ust AND Termik_OK;", cagir(self.A, islem="st_kod", sablon="seviye_kontrol"))
+        self.assertIn("Pompa := (Seviye_Ust OR Pompa) AND NOT Seviye_Alt AND Termik_OK;", cagir(self.A, islem="st_kod", sablon="seviye_kontrol", mod="bosalt"))
+        self.assertIn("PV := 10", cagir(self.A, islem="st_kod", sablon="sayici"))
+        self.assertIn("PT := T#2500ms", cagir(self.A, islem="st_kod", sablon="gecikme", gecikme_suresi_s=2.5))
+        self.assertIn("AND NOT Motor_2;", cagir(self.A, islem="st_kod", sablon="karsilikli_kilit"))
+
+    def test_io_listesi(self):
+        sig = [{"ad": f"DI{i}", "tip": "DI"} for i in range(10)] + [{"ad": "K1", "tip": "DO", "aciklama": "ana kontaktor"}, {"ad": "Sicak", "tip": "AI"}, {"ad": "Hiz", "tip": "AO"}]
+        out = cagir(self.A, islem="io_listesi", sinyaller=sig, adres_stili="siemens")
+        self.assertIn("10. DI9; DI; I1.1", out)
+        self.assertIn("K1; DO; Q0.0; ana kontaktor", out)
+        self.assertIn("Sicak; AI; IW64", out)
+        self.assertIn("Hiz; AO; QW64", out)
+        self.assertIn("DI9; DI; %IX1.1", cagir(self.A, islem="io_listesi", sinyaller=sig))
+
+    def test_hata(self):
+        self.assertIn("geçerli bir değişken adı değil", cagir(self.A, islem="st_kod", sablon="motor_baslat_durdur", motor_adi="1x"))
+        self.assertIn("benzersiz", cagir(self.A, islem="io_listesi", sinyaller=[{"ad": "A", "tip": "DI"}, {"ad": "a", "tip": "DO"}]))
+        self.assertIn("Şablon", cagir(self.A, islem="st_kod", sablon="yok"))
+
+
+class ArduinoEsp32Testi(unittest.TestCase):
+    A = "arduino_esp32_proje"
+    C = [{"ad": "Buton", "tip": "dijital_giris"}, {"ad": "Led", "tip": "dijital_cikis"}, {"ad": "Sicak", "tip": "analog_giris"},
+         {"ad": "Role", "tip": "dijital_cikis", "ters": True}, {"ad": "Fan", "tip": "pwm_cikis"}, {"ad": "Ekran", "tip": "i2c"}]
+
+    def test_pin_plani(self):
+        out = cagir(self.A, islem="pin_plani", cihazlar=self.C)
+        self.assertIn("Buton; dijital_giris; pin 13", out)
+        self.assertIn("Sicak; analog_giris; pin 36", out)
+        self.assertIn("Ekran; i2c; SDA 21, SCL 22", out)
+
+    def test_pin_kisitlari(self):
+        self.assertIn("flash", cagir(self.A, islem="pin_plani", cihazlar=[{"ad": "X", "tip": "dijital_cikis", "pin": 6}]))
+        self.assertIn("yalnızca giriştir", cagir(self.A, islem="pin_plani", cihazlar=[{"ad": "X", "tip": "dijital_cikis", "pin": 34}]))
+        self.assertIn("ADC2", cagir(self.A, islem="pin_plani", cihazlar=[{"ad": "X", "tip": "analog_giris", "pin": 25}]))
+        self.assertIn("zaten kullanılıyor", cagir(self.A, islem="pin_plani", cihazlar=[{"ad": "X", "tip": "dijital_giris", "pin": 4}, {"ad": "Y", "tip": "dijital_cikis", "pin": 4}]))
+        self.assertIn("I2C cihazı için ayrıldı", cagir(self.A, islem="pin_plani", cihazlar=[{"ad": "X", "tip": "i2c"}, {"ad": "Y", "tip": "dijital_giris", "pin": 21}]))
+        self.assertIn("PWM değil", cagir(self.A, islem="pin_plani", kart="uno", cihazlar=[{"ad": "P", "tip": "pwm_cikis", "pin": 4}]))
+
+    def test_kod(self):
+        out = cagir(self.A, islem="kod_uret", cihazlar=self.C, kurallar=[{"giris": "Sicak", "cikis": "Role", "esik": 2000, "histerezis": 100}])
+        self.assertIn("const int PIN_SICAK = 36;", out)
+        self.assertIn("ledcAttach(PIN_FAN, 5000, 8);", out)
+        self.assertIn("if (ham_Sicak >= 2000) acik_Role = true; else if (ham_Sicak <= 1900) acik_Role = false;", out)
+        self.assertIn("digitalWrite(PIN_ROLE, acik_Role ? LOW : HIGH);", out)
+        out = cagir(self.A, islem="kod_uret", kart="uno", cihazlar=[{"ad": "A", "tip": "analog_giris"}, {"ad": "L", "tip": "dijital_cikis"}],
+                    kurallar=[{"giris": "A", "cikis": "L", "esik": 500, "histerezis": 50, "yon": "altinda"}])
+        self.assertIn("const int PIN_A = A0;", out)
+        self.assertIn("if (ham_A <= 500) acik_L = true; else if (ham_A >= 550) acik_L = false;", out)
+
+    def test_devre_notu(self):
+        out = cagir(self.A, islem="devre_notu", cihazlar=self.C)
+        self.assertIn("= 130 ohm; bir sonraki E12 değeri 150 ohm, gerçek akım yaklaşık 8,7 mA", out)
+        self.assertIn("SDA pin 21, SCL pin 22", out)
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="pin_plani"))
+        self.assertIn("analog_giris olmalı", cagir(self.A, islem="kod_uret", cihazlar=self.C, kurallar=[{"giris": "Buton", "cikis": "Role", "esik": 1}]))
+
+
+class SensorKalibrasyonTesti(unittest.TestCase):
+    A = "sensor_secimi_kalibrasyon"
+
+    def test_secim(self):
+        out = cagir(self.A, islem="secim", olcum_min=0, olcum_max=8, istenen_dogruluk=0.1, adaylar=[
+            {"ad": "A", "aralik_min": 0, "aralik_max": 10, "dogruluk_fs_yuzde": 0.5}, {"ad": "B", "aralik_min": 0, "aralik_max": 100, "dogruluk_fs_yuzde": 0.25},
+            {"ad": "C", "aralik_min": 0, "aralik_max": 6, "dogruluk_mutlak": 0.01}])
+        self.assertIn("1 uygun aday: A (aralık 0,00 ile 10,00, doğruluk ±0,050", out)
+        self.assertIn("B: doğruluk ±0,250", out)
+        self.assertIn("C: aralık 0,00 ile 6,00", out)
+
+    def test_kalibrasyon(self):
+        out = cagir(self.A, islem="kalibrasyon", noktalar=[{"referans": 0, "okunan": 0}, {"referans": 10, "okunan": 10.5}, {"referans": 20, "okunan": 20},
+                                                           {"referans": 30, "okunan": 30.5}, {"referans": 40, "okunan": 40}])
+        self.assertIn("1,00000 x referans + 0,20000", out)
+        self.assertIn("kalan en büyük hata 0,3000", out)
+        self.assertIn("farklı olmalı", cagir(self.A, islem="kalibrasyon", noktalar=[{"referans": 1, "okunan": 1}, {"referans": 1, "okunan": 2}, {"referans": 1, "okunan": 3}]))
+
+    def test_olcekleme(self):
+        self.assertIn("değer 5,0000", cagir(self.A, islem="olcekleme", sinyal_tipi="4-20mA", sinyal=12, alt_deger=0, ust_deger=10))
+        self.assertIn("kopuk tel", cagir(self.A, islem="olcekleme", sinyal_tipi="4-20mA", sinyal=3.2, alt_deger=0, ust_deger=10))
+        out = cagir(self.A, islem="olcekleme", adc_sayim=2048, alt_deger=0, ust_deger=100)
+        self.assertIn("1,6504 V", out)
+        self.assertIn("değer 50,0122", out)
+
+    def test_belirsizlik(self):
+        out = cagir(self.A, islem="belirsizlik", bilesenler=[{"ad": "dogruluk", "deger": 0.5}, {"ad": "cozunurluk", "deger": 0.05}, {"ad": "tekrar", "deger": 0.1, "dagilim": "standart"}])
+        self.assertIn("0,3069", out)
+        self.assertIn("±0,6137", out)
+
+    def test_hata(self):
+        self.assertIn("gerekli", cagir(self.A, islem="secim"))
 
 
 class YukleyiciTesti(unittest.TestCase):
