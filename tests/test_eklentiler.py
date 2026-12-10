@@ -14,7 +14,8 @@ ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hes
          "enerji_verimliligi_hesabi", "fan_kanal_secimi", "pompa_egrisi_calisma_noktasi", "esanjor_hesabi", "buhar_termodinamik_tablo",
          "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme",
          "sonlu_eleman_on_analiz", "cnc_gcode_uretici", "talasli_imalat_zaman_maliyet", "uretim_planlama", "kalite_kontrol_spc",
-         "malzeme_secimi", "motor_vfd_secimi", "plc_ladder_kod", "arduino_esp32_proje", "sensor_secimi_kalibrasyon"]
+         "malzeme_secimi", "motor_vfd_secimi", "plc_ladder_kod", "arduino_esp32_proje", "sensor_secimi_kalibrasyon",
+         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj"]
 _CACHE = {}
 
 
@@ -1338,6 +1339,132 @@ class SensorKalibrasyonTesti(unittest.TestCase):
 
     def test_hata(self):
         self.assertIn("gerekli", cagir(self.A, islem="secim"))
+
+
+class BakimArizaTesti(unittest.TestCase):
+    A = "bakim_ariza_teshis"
+
+    def test_teshis(self):
+        out = cagir(self.A, islem="teshis", ekipman="elektrik_motoru", belirti="motor aşırı ısınıyor")
+        self.assertIn("1. Aşırı yük", out)
+        self.assertIn("kilitle ve etiketle", out)
+        self.assertIn("Dönüş yönü ters", cagir(self.A, islem="teshis", ekipman="Pompa", belirti="su basmıyor"))
+        self.assertIn("Hava kaçağı", cagir(self.A, islem="teshis", ekipman="kompresör", belirti="basınç çıkarmıyor"))
+
+    def test_listeler_ve_hata(self):
+        self.assertIn("hidrolik", cagir(self.A, islem="ekipmanlar"))
+        self.assertIn("Pompa sızdırıyor", cagir(self.A, islem="belirtiler", ekipman="pompa"))
+        self.assertIn("eşleşmedi", cagir(self.A, islem="teshis", ekipman="pompa", belirti="kırmızı ışık yanıyor"))
+        self.assertIn("Ekipman gerekli", cagir(self.A, islem="teshis", ekipman="uçak", belirti="x"))
+        self.assertIn("Belirti gerekli", cagir(self.A, islem="teshis", ekipman="pompa"))
+
+
+class PeriyodikBakimTesti(unittest.TestCase):
+    A = "periyodik_bakim_plani"
+
+    def test_mtbf(self):
+        out = cagir(self.A, islem="mtbf_mttr", ariza_sayisi=3, calisma_suresi=1500, onarim_sureleri=[4, 6, 5], sure=100)
+        self.assertIn("MTBF 500,0 saat", out)
+        self.assertIn("MTTR 5,00 saat", out)
+        self.assertIn("0,99010", out)
+        self.assertIn("0,8187", out)
+        self.assertIn("uyuşmuyor", cagir(self.A, islem="mtbf_mttr", ariza_sayisi=3, calisma_suresi=1500, onarim_sureleri=[4, 6]))
+
+    def test_takvim(self):
+        out = cagir(self.A, islem="takvim", bugun="2026-12-10", gorevler=[
+            {"ad": "Yağlama", "periyot_gun": 30, "son_yapilan": "2026-11-20"}, {"ad": "Filtre", "periyot_gun": 90, "son_yapilan": "2026-08-01"},
+            {"ad": "Rulman", "periyot_saat": 2000, "son_yapilan": "2026-01-01"}])
+        self.assertIn("Filtre: periyot 90 gün, sonraki 2026-10-30, 41 gün gecikmiş", out)
+        self.assertIn("Yağlama: periyot 30 gün, sonraki 2026-12-20, 10 gün kaldı", out)
+        self.assertIn("Rulman: periyot 250 gün (saatten çevrildi), sonraki 2026-09-08", out)
+        self.assertIn("2 gecikmiş", out)
+        self.assertIn("YYYY", cagir(self.A, islem="takvim", gorevler=[{"ad": "x", "periyot_gun": 3, "son_yapilan": "dun"}]))
+
+    def test_yedek_parca(self):
+        out = cagir(self.A, islem="yedek_parca", gunluk_tuketim=0.5, tuketim_sapmasi=0.3, tedarik_suresi_gun=14, mevcut_stok=8)
+        self.assertIn("emniyet stoğu 1,85 adet", out)
+        self.assertIn("yeniden sipariş noktası 8,85 adet", out)
+        self.assertIn("9 adede", out)
+        self.assertIn("şimdi sipariş ver", out)
+        self.assertIn("gerekli", cagir(self.A, islem="yedek_parca"))
+
+
+class IsGuvenligiTesti(unittest.TestCase):
+    A = "is_guvenligi_risk_analizi"
+
+    def test_risk(self):
+        out = cagir(self.A, islem="risk_matrisi", tehlikeler=[
+            {"ad": "Forklift", "olasilik": 3, "siddet": 5, "sonra_olasilik": 1, "sonra_siddet": 5}, {"ad": "Gürültü", "olasilik": 4, "siddet": 2}])
+        self.assertIn("Forklift: olasılık 3 x şiddet 5 = 15, Yüksek; kontrol sonrası 1 x 5 = 5, Orta", out)
+        self.assertIn("Gürültü: olasılık 4 x şiddet 2 = 8, Orta", out)
+        self.assertIn("Çok yüksek", cagir(self.A, islem="risk_matrisi", tehlikeler=[{"ad": "X", "olasilik": 5, "siddet": 5}]))
+        self.assertIn("verilen eşikler 5, 12, 20", cagir(self.A, islem="risk_matrisi", tehlikeler=[{"ad": "X", "olasilik": 5, "siddet": 5}], esikler=[5, 12, 20]))
+        self.assertIn("1 ile 5", cagir(self.A, islem="risk_matrisi", tehlikeler=[{"ad": "X", "olasilik": 6, "siddet": 2}]))
+
+    def test_kkd_izin(self):
+        out = cagir(self.A, islem="kkd_listesi", turler=["yüksekte çalışma", "gürültü", "kaynak"])
+        self.assertIn("emniyet kemeri", out)
+        self.assertIn("kulak tıkacı", out)
+        self.assertIn("Toplam 8 farklı", out)
+        self.assertIn("tanınmadı", cagir(self.A, islem="kkd_listesi", turler=["uzay"]))
+        self.assertIn("Oksijen, yanıcı gaz", cagir(self.A, islem="is_izni", tur="kapali_alan"))
+        self.assertIn("Yangın gözcüsü", cagir(self.A, islem="is_izni", tur="sicak_is"))
+        self.assertIn("olmalı", cagir(self.A, islem="is_izni", tur="x"))
+
+
+class DxfTesti(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._td = tempfile.TemporaryDirectory()
+        self.d = Path(self._td.name)
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def test_oda_plani_ve_metraj(self):
+        f = str(self.d / "plan.dxf")
+        out = cagir("dxf_cizim_olusturma", islem="oda_plani", dosya_yolu=f, odalar=[{"ad": "Mutfak", "x": 0, "y": 0, "en": 4000, "boy": 3000}, {"ad": "Salon", "x": 4000, "y": 0, "en": 5000, "boy": 4000}])
+        self.assertIn("2 polyline, 2 yazı", out)
+        self.assertIn("toplam 32,00 m2", out)
+        self.assertTrue(Path(f).is_file())
+        m = cagir("dxf_okuma_metraj", islem="metraj", dosya_yolu=f, birim_carpan=0.001, birim_adi="m")
+        self.assertIn("ODALAR: uzunluk 32,00 m, kapalı polyline 2 adet, alan 32,00 m2", m)
+
+    def test_elemanlar_roundtrip(self):
+        f = str(self.d / "t.dxf")
+        cagir("dxf_cizim_olusturma", islem="olustur", dosya_yolu=f, katmanlar=[{"ad": "Boru", "renk": "mavi"}], elemanlar=[
+            {"tur": "cizgi", "katman": "Boru", "x1": 0, "y1": 0, "x2": 1000, "y2": 0}, {"tur": "daire", "katman": "Elektrik", "x": 500, "y": 500, "r": 50},
+            {"tur": "yay", "x": 0, "y": 0, "r": 100, "baslangic_aci": 0, "bitis_aci": 90}, {"tur": "yazi", "x": 10, "y": 10, "yukseklik": 20, "metin": "Çelik şaft"},
+            {"tur": "polyline", "noktalar": [[0, 0], [10, 0], [10, 5]], "kapali": False}, {"tur": "dikdortgen", "x": 0, "y": 0, "en": 100, "boy": 50}])
+        self.assertIn("0: uzunluk 472,08 birim, kapalı polyline 1 adet, alan 5.000,00 birim2", cagir("dxf_okuma_metraj", islem="metraj", dosya_yolu=f))
+        self.assertIn("BORU: uzunluk 1.000,00 birim", cagir("dxf_okuma_metraj", islem="metraj", dosya_yolu=f, katman="boru"))
+        self.assertIn("toplam daire alanı 7.853,98", cagir("dxf_okuma_metraj", islem="metraj", dosya_yolu=f))
+        self.assertIn("3 katman", cagir("dxf_okuma_metraj", islem="katmanlar", dosya_yolu=f))
+        self.assertIn("ENTITIES", Path(f).read_text("ascii"))
+
+    def test_metraj_bulge_ve_blok(self):
+        dxf = ("0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nA\n90\n2\n70\n1\n10\n0\n20\n0\n42\n1\n10\n10\n20\n0\n"
+               "0\nINSERT\n8\nARM\n2\nLAMBA\n10\n0\n20\n0\n70\n3\n71\n2\n0\nINSERT\n8\nARM\n2\nPRIZ\n10\n0\n20\n0\n0\nSPLINE\n8\nA\n0\nENDSEC\n0\nEOF\n")
+        out = cagir("dxf_okuma_metraj", islem="metraj", dxf_metni=dxf)
+        self.assertIn("A: uzunluk 25,71 birim, kapalı polyline 1 adet, alan 39,27 birim2", out)
+        self.assertIn("blok LAMBA 6, PRIZ 1", out)
+        self.assertIn("SPLINE 1", out)
+        self.assertIn("LAMBA 6; PRIZ 1", cagir("dxf_okuma_metraj", islem="blok_sayimi", dxf_metni=dxf))
+
+    def test_hatalar(self):
+        f = str(self.d / "a.dxf")
+        el = [{"tur": "cizgi", "x1": 0, "y1": 0, "x2": 1, "y2": 1}]
+        cagir("dxf_cizim_olusturma", islem="olustur", dosya_yolu=f, elemanlar=el)
+        self.assertIn("zaten var", cagir("dxf_cizim_olusturma", islem="olustur", dosya_yolu=f, elemanlar=el))
+        self.assertIn("yazıldı", cagir("dxf_cizim_olusturma", islem="olustur", dosya_yolu=f, elemanlar=el, uzerine_yaz=True))
+        self.assertIn("sıfırdan büyük", cagir("dxf_cizim_olusturma", islem="olustur", dosya_yolu=str(self.d / "b.dxf"), elemanlar=[{"tur": "daire", "x": 0, "y": 0, "r": -1}]))
+        self.assertIn("olmalı", cagir("dxf_cizim_olusturma", islem="olustur", dosya_yolu=str(self.d / "c.dxf"), elemanlar=[{"tur": "spiral"}]))
+        self.assertIn("Klasör bulunamadı", cagir("dxf_cizim_olusturma", islem="olustur", dosya_yolu="/yok_klasor_xyz/a.dxf", elemanlar=el))
+        self.assertIn("bulunamadı", cagir("dxf_okuma_metraj", islem="metraj", dosya_yolu=str(self.d / "yok.dxf")))
+        self.assertIn("DXF bölümleri", cagir("dxf_okuma_metraj", islem="metraj", dxf_metni="merhaba"))
+        (self.d / "bin.dxf").write_bytes(b"AutoCAD Binary DXF\r\n\x1a\x00")
+        self.assertIn("ikili", cagir("dxf_okuma_metraj", islem="metraj", dosya_yolu=str(self.d / "bin.dxf")))
 
 
 class YukleyiciTesti(unittest.TestCase):

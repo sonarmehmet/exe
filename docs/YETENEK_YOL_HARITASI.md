@@ -4,7 +4,7 @@ Bu dosya, JARVIS'e yetenek (eklenti) yazan **tüm Claude hesaplarının ortak s�
 Herkes sırayla, sıradaki boş yeteneği alır, yazar, test eder, bu dosyayı günceller ve geri verir.
 
 - Toplam hedef: **115 yetenek**
-- Biten: **27** (S001–S027) ve S033–S047 (toplam 42; S028–S032 başka hesapta)
+- Biten: **27** (S001–S027) ve S033–S052 (toplam 47; S028–S032 başka hesapta)
 - Depo: `https://github.com/sonarmehmet/exe`
 - Eklenti klasörü (depoda): `jarvis/eklentiler/`
 - Kullanıcı eklenti klasörü (isteğe bağlı, depodakinin üstüne yazar): `%APPDATA%\JARVIS V4\plugins\`
@@ -166,16 +166,16 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S045 | plc_ladder_kod | Ladder/ST mantık üretimi, adres tablosu, I/O listesi | BİTTİ |
 | S046 | arduino_esp32_proje | Sensör/aktüatör kodu, pin planı, devre notu | BİTTİ |
 | S047 | sensor_secimi_kalibrasyon | Sensör tipi, aralık, doğruluk, kalibrasyon tablosu | BİTTİ |
-| S048 | bakim_ariza_teshis | Arıza belirtisine göre muhtemel neden ve kontrol listesi | ALINDI (Claude-3) |
-| S049 | periyodik_bakim_plani | Makine bakım takvimi, yedek parça listesi, MTBF/MTTR | ALINDI (Claude-3) |
-| S050 | is_guvenligi_risk_analizi | Risk matrisi, 5x5, KKD listesi, iş izin formu | ALINDI (Claude-3) |
+| S048 | bakim_ariza_teshis | Arıza belirtisine göre muhtemel neden ve kontrol listesi | BİTTİ |
+| S049 | periyodik_bakim_plani | Makine bakım takvimi, yedek parça listesi, MTBF/MTTR | BİTTİ |
+| S050 | is_guvenligi_risk_analizi | Risk matrisi, 5x5, KKD listesi, iş izin formu | BİTTİ |
 
 ### D) CAD, çizim, 3B
 
 | No | Eklenti adı | Kapsam | Durum |
 |---|---|---|---|
-| S051 | dxf_cizim_olusturma | `ezdxf` ile çizgi, daire, yazı, katman; basit plan çizimi | ALINDI (Claude-3) |
-| S052 | dxf_okuma_metraj | DXF'ten uzunluk, alan, blok sayısı çıkarma | ALINDI (Claude-3) |
+| S051 | dxf_cizim_olusturma | `ezdxf` ile çizgi, daire, yazı, katman; basit plan çizimi | BİTTİ |
+| S052 | dxf_okuma_metraj | DXF'ten uzunluk, alan, blok sayısı çıkarma | BİTTİ |
 | S053 | teknik_resim_okuma | Çizim notları, ölçü, tolerans ve yüzey işareti açıklama | BOŞ |
 | S054 | model_3b_uretici | CadQuery/trimesh ile parametrik parça, STL çıktısı | BOŞ |
 | S055 | uc_boyutlu_baski_hazirlik | Dilimleme ayarı, malzeme, destek ve süre tahmini | BOŞ |
@@ -271,6 +271,7 @@ Her Claude, bitirdiği turda buraya kısa bir not ekler.
 | 5 | Claude-3 (Claude Code oturumu, `tam-kaynak` dalı) | S033–S037 | Yalnızca standart kütüphane; her işlem elle hesaplanan değerlerle doğrulandı (yay k 4,822 N/mm, kayış boyu 1476,2 mm, silindir itme 27143 N, Goodman 2,31 ve 211846 çevrim, kritik hız 2798 devir/dk). Varsayılanlar çıktıda yazar: hidrolik verim 0,9, hacimsel 0,95, atmosfer 1,013 bar; yorulmada Se' = 0,5 Sut ve f = 0,9; titreşimde E 210000 MPa, sönüm 0,05. Malzeme, G sınıfı, Marin ve Kt değerleri kullanıcıdan gelir. Eksikler: jiroskopik etki, yatak esnekliği, Windows'ta deneme. |
 | 6 | Claude-3 (Claude Code oturumu, `tam-kaynak` dalı) | S038–S042 | Yalnızca standart kütüphane; Linux'ta Python 3.12 ile 182 eklenti testi geçti, Windows'ta denenmedi. Elle doğrulananlar: kafes tek çubuk ux 0,4762 mm, üçgen kafes ±7071 ve 5000 N, konsol 0,1667 mm, basit kiriş 1,0417 mm; G-kod kontrolü 165 mm kesme, 18 mm hızlı, 0,57 dk; Taylor n 0,25, C 355,7; maliyet 165,00; kapasite 897,6 saat, 4488 adet; Cpk 0,867, 4998 ppm, UCL 52,94; kabul olasılığı 0,7358. Varsayılanlar çıktıda yazar (E 210000 MPa, güvenli Z 5, R 2, günde 8 saat, kullanım yüzde 85). Kesme hızı, kc, Taylor, ücret ve fiyatlar kullanıcıdan gelir; Xbar-R katsayıları (n 2-10) gömülüdür. G-kod genel dildir, post-prosesör ve simülasyonla doğrulanmalı. Eksikler: kafeste burkulma ve 3B yok, G-kodda daire (G2/G3) ve helis dalma yok, çizelgelemede iş sıralaması yok. |
 | 7 | Claude-3 (Claude Code oturumu, `tam-kaynak` dalı) | S043–S047 | Yalnızca standart kütüphane; Linux'ta Python 3.12 ile 205 eklenti testi geçti, Windows'ta denenmedi. Elle doğrulananlar: 1000x500x10 çelik plaka 39,25 kg ve 1570 maliyet, Ashby özgül dayanım ve ağırlıklı puan (Titan 73,3 / Alu 53,8); motor 7,5 kW 400 V nominal 14,15 A, doğrudan yol 84,9 A, yıldız-üçgen 28,3 A, sürücü 15,57 A, 50 m 2,5 mm2 gerilim düşümü yüzde 2,36; yıldız-üçgen zamanlaması (0-5 s yıldız, 5-5,1 s ölü, sonra üçgen); LED direnci 130 ohm, E12 150 ohm; kalibrasyon eğimi 1,0 ofset 0,2 kalan hata 0,3; belirsizlik 0,3069, genişletilmiş 0,6137. Malzeme özellikleri ve fiyatlar kullanıcıdan gelir (içeride malzeme tablosu yok). Motor için varsayılanlar çıktıda yazar (400 V, verim 0,9, cos 0,85, kalkış 6, SF 1,15, bakır 0,0225); standart kW serisi IEC yaygın kademeleridir ve kullanıcı kendi listesini verebilir. PLC ve Arduino kodları şablondur, hedef ortamda derlenip simüle edilmedi (bu ortamda derleyici yok); acil durdurma ve donanım kilidi uyarıları çıktıda var. ESP32 kodu Arduino-ESP32 3.x içindir (ledcAttach). Eksikler: ladder gerçek grafik ya da dosya (L5X, AWL) üretmiyor, Arduino sensör kütüphaneleri yok, malzeme için yorulma ve korozyon yok. |
+| 8 | Claude-3 (Claude Code oturumu, `tam-kaynak` dalı) | S048–S052 | Yalnızca standart kütüphane; Linux'ta Python 3.12 ile 216 eklenti testi geçti, Windows'ta denenmedi. S051 ve S052 `ezdxf` kullanmaz: ASCII DXF R12 yazar ve okur (paket kurulu olmayan makinede de çalışır); üretilen dosya bağımsız olarak `ezdxf` ile açılıp denetlendi (AC1009, denetim hatası 0). Elle doğrulananlar: MTBF 500, MTTR 5, hazır bulunurluk 0,99010, güvenilirlik 0,8187; filtre bakımı 41 gün gecikmiş; yeniden sipariş noktası 8,85 (z 1,645); risk 3x5=15 Yüksek, kontrol sonrası 5 Orta; oda planı 32,00 m2 ve 32,00 m çevre; yay 157,08 + polyline 15 + dikdörtgen 300 = 472,08; yarım daire bulge alanı 39,27 ve uzunluk 25,71; dizilimli blok 3x2=6. Varsayılanlar çıktıda yazar (risk eşikleri 4, 9, 16; hizmet seviyesi 0,95; günlük 8 saat). Arıza teşhis tablosu ve KKD listesi genel mühendislik bilgisidir (7 ekipman, belirti bazlı), üretici kılavuzu önceliklidir; iş izin formları örnek şablondur. DXF yazısı Türkçe harfler ASCII'ye çevrilerek yazılır. Eksikler: DXF'te SPLINE, ELLIPSE, HATCH, blok içi geometri ve ikili DXF okunmaz; oda planında duvar, kapı, pencere yok; arıza teşhisi puanlamalı değil, anahtar kelime eşleşmesidir. |
 |   |   |   |   |
 
 ---
