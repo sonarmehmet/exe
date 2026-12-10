@@ -166,16 +166,16 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S045 | plc_ladder_kod | Ladder/ST mantık üretimi, adres tablosu, I/O listesi | BİTTİ |
 | S046 | arduino_esp32_proje | Sensör/aktüatör kodu, pin planı, devre notu | BİTTİ |
 | S047 | sensor_secimi_kalibrasyon | Sensör tipi, aralık, doğruluk, kalibrasyon tablosu | BİTTİ |
-| S048 | bakim_ariza_teshis | Arıza belirtisine göre muhtemel neden ve kontrol listesi | BOŞ |
-| S049 | periyodik_bakim_plani | Makine bakım takvimi, yedek parça listesi, MTBF/MTTR | BOŞ |
-| S050 | is_guvenligi_risk_analizi | Risk matrisi, 5x5, KKD listesi, iş izin formu | BOŞ |
+| S048 | bakim_ariza_teshis | Arıza belirtisine göre muhtemel neden ve kontrol listesi | ALINDI (Claude-3) |
+| S049 | periyodik_bakim_plani | Makine bakım takvimi, yedek parça listesi, MTBF/MTTR | ALINDI (Claude-3) |
+| S050 | is_guvenligi_risk_analizi | Risk matrisi, 5x5, KKD listesi, iş izin formu | ALINDI (Claude-3) |
 
 ### D) CAD, çizim, 3B
 
 | No | Eklenti adı | Kapsam | Durum |
 |---|---|---|---|
-| S051 | dxf_cizim_olusturma | `ezdxf` ile çizgi, daire, yazı, katman; basit plan çizimi | BOŞ |
-| S052 | dxf_okuma_metraj | DXF'ten uzunluk, alan, blok sayısı çıkarma | BOŞ |
+| S051 | dxf_cizim_olusturma | `ezdxf` ile çizgi, daire, yazı, katman; basit plan çizimi | ALINDI (Claude-3) |
+| S052 | dxf_okuma_metraj | DXF'ten uzunluk, alan, blok sayısı çıkarma | ALINDI (Claude-3) |
 | S053 | teknik_resim_okuma | Çizim notları, ölçü, tolerans ve yüzey işareti açıklama | BOŞ |
 | S054 | model_3b_uretici | CadQuery/trimesh ile parametrik parça, STL çıktısı | BOŞ |
 | S055 | uc_boyutlu_baski_hazirlik | Dilimleme ayarı, malzeme, destek ve süre tahmini | BOŞ |
