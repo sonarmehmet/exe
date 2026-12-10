@@ -15,7 +15,7 @@ ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hes
          "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme",
          "sonlu_eleman_on_analiz", "cnc_gcode_uretici", "talasli_imalat_zaman_maliyet", "uretim_planlama", "kalite_kontrol_spc",
          "malzeme_secimi", "motor_vfd_secimi", "plc_ladder_kod", "arduino_esp32_proje", "sensor_secimi_kalibrasyon",
-         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj"]
+         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma"]
 _CACHE = {}
 
 
@@ -1465,6 +1465,158 @@ class DxfTesti(unittest.TestCase):
         self.assertIn("DXF bölümleri", cagir("dxf_okuma_metraj", islem="metraj", dxf_metni="merhaba"))
         (self.d / "bin.dxf").write_bytes(b"AutoCAD Binary DXF\r\n\x1a\x00")
         self.assertIn("ikili", cagir("dxf_okuma_metraj", islem="metraj", dosya_yolu=str(self.d / "bin.dxf")))
+
+
+class TeknikResimTesti(unittest.TestCase):
+    def test_tolerans_ve_gecme(self):
+        self.assertIn("üst sapma +21 µm", cagir("teknik_resim_okuma", islem="tolerans", olcu=25, sinif="H7"))
+        self.assertIn("alt sapma -20 µm, üst sapma -7 µm", cagir("teknik_resim_okuma", islem="tolerans", olcu=25, sinif="g6"))
+        self.assertIn("boşluklu geçme, en küçük boşluk 7 µm, en büyük boşluk 41 µm", cagir("teknik_resim_okuma", islem="gecme", olcu=25, delik="H7", mil="g6"))
+        self.assertIn("ara geçme, en büyük boşluk 6 µm, en büyük sıkılık 28 µm", cagir("teknik_resim_okuma", islem="gecme", olcu=25, delik="H7", mil="n6"))
+        self.assertIn("1 ile 500", cagir("teknik_resim_okuma", islem="tolerans", olcu=600, sinif="H7"))
+
+    def test_yuzey_gdt_olcu(self):
+        self.assertIn("Ra 1,6 µm: N7", cagir("teknik_resim_okuma", islem="yuzey", ra=1.6))
+        self.assertIn("3,2", cagir("teknik_resim_okuma", islem="yuzey", n_sinifi="N8"))
+        self.assertIn("referans (datum) gerekir", cagir("teknik_resim_okuma", islem="gdt", sembol="eş eksenlilik"))
+        self.assertIn("39,950 ile 40,100", cagir("teknik_resim_okuma", islem="olcu_coz", yazi="40 +0,1/-0,05"))
+        self.assertIn("4 adet", cagir("teknik_resim_okuma", islem="olcu_coz", yazi="4xØ6"))
+        self.assertIn("hatve 1,25", cagir("teknik_resim_okuma", islem="olcu_coz", yazi="M8x1,25"))
+
+
+class Model3bTesti(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._td = tempfile.TemporaryDirectory()
+        self.d = self._td.name
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def test_sekiller(self):
+        o = cagir("model_3b_uretici", sekil="kutu", x=40, y=30, z=10, yogunluk=1.24, cikti_klasoru=self.d)
+        self.assertIn("Hacim 12,000 cm3", o)
+        self.assertIn("ağ kapalı", o)
+        self.assertIn("kütle 14,88 g", o)
+        o = cagir("model_3b_uretici", sekil="boru", dis_cap=30, ic_cap=20, yukseklik=15, segment=360, cikti_klasoru=self.d)
+        self.assertIn("5,890 cm3", o)
+        o = cagir("model_3b_uretici", sekil="profil", noktalar=[[0, 0], [40, 0], [40, 10], [10, 10], [10, 40], [0, 40]], yukseklik=5, cikti_klasoru=self.d)
+        self.assertIn("Hacim 3,500 cm3", o)
+        self.assertIn("ağ kapalı", o)
+        self.assertTrue((Path(self.d) / "kutu.stl").read_text("ascii").startswith("solid kutu"))
+
+    def test_ustune_yazmaz_ve_hata(self):
+        cagir("model_3b_uretici", sekil="kutu", x=1, y=1, z=1, cikti_klasoru=self.d)
+        self.assertIn("üzerine yazmadım", cagir("model_3b_uretici", sekil="kutu", x=1, y=1, z=1, cikti_klasoru=self.d))
+        self.assertIn("İç çap dış çaptan küçük", cagir("model_3b_uretici", sekil="boru", dis_cap=10, ic_cap=12, yukseklik=5, cikti_klasoru=self.d))
+
+
+class BaskiHazirlikTesti(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._td = tempfile.TemporaryDirectory()
+        self.d = self._td.name
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def test_tahmin_ve_yon(self):
+        cagir("model_3b_uretici", sekil="kutu", x=20, y=20, z=20, cikti_klasoru=self.d)
+        o = cagir("uc_boyutlu_baski_hazirlik", islem="tahmin", stl_dosya=self.d + "/kutu.stl")
+        self.assertIn("baskıya giren malzeme hacmi 3,80 cm3", o)
+        self.assertIn("0 saat 21 dakika", o)
+        self.assertIn("destek gerekmiyor", o)
+        cagir("model_3b_uretici", sekil="profil", noktalar=[[-20, 30], [20, 30], [20, 40], [5, 40], [5, 60], [-5, 60], [-5, 40], [-20, 40]], yukseklik=5, dosya_adi="T", cikti_klasoru=self.d)
+        y = cagir("uc_boyutlu_baski_hazirlik", islem="yon", stl_dosya=self.d + "/T.stl")
+        self.assertIn("y ekseni aşağı): destek gereken yüzey 1,50 cm2", y)
+        self.assertIn("En az destek: z+", y)
+
+    def test_hacimden_ve_ayar(self):
+        o = cagir("uc_boyutlu_baski_hazirlik", islem="tahmin", hacim_cm3=12, malzeme="petg", filament_fiyat_kg=700)
+        self.assertIn("dolgu 2,40", o)
+        self.assertIn("malzeme maliyeti 2,13", o)
+        self.assertIn("210-230", cagir("uc_boyutlu_baski_hazirlik", islem="ayar", malzeme="tpu"))
+        self.assertIn("yüzde 80", cagir("uc_boyutlu_baski_hazirlik", islem="tahmin", hacim_cm3=5, katman=0.5))
+
+
+def _pdf_yaz(yol, satirlar):
+    import zlib
+
+    c = ["BT", "/F1 10 Tf"]
+    for x, y, t in satirlar:
+        t = t.encode("cp1252").decode("latin-1").replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        c.append(f"1 0 0 1 {x} {y} Tm ({t}) Tj")
+    c.append("ET")
+    st = zlib.compress("\n".join(c).encode("latin-1"))
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(st) + st + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+    out = b"%PDF-1.4\n"
+    for i, o in enumerate(objs, 1):
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    out += b"trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n"
+    Path(yol).write_bytes(out)
+
+
+class PdfCizimTesti(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._td = tempfile.TemporaryDirectory()
+        self.d = self._td.name
+        self.f = self.d + "/a.pdf"
+        _pdf_yaz(self.f, [(50, 800, "Çizim No: ABC-123"), (300, 800, "Rev: B"), (50, 785, "Malzeme: St37"), (300, 785, "Ölçek: 1:2"), (300, 770, "Tarih: 12.03.2025"),
+                          (50, 740, "Poz"), (120, 740, "Parça"), (300, 740, "Adet"), (380, 740, "Malzeme"),
+                          (50, 725, "1"), (120, 725, "Mil"), (300, 725, "2"), (380, 725, "C45"),
+                          (50, 710, "2"), (120, 710, "Flans"), (300, 710, "1"), (380, 710, "St37")])
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def test_antet_tablo_yerlesik(self):
+        a = cagir("pdf_cizim_okuma", islem="antet", dosya=self.f, yontem="yerlesik")
+        for beklenen in ("Çizim no ABC-123", "Malzeme St37", "Ölçek 1:2", "Tarih 12.03.2025", "Revizyon B"):
+            self.assertIn(beklenen, a)
+        t = cagir("pdf_cizim_okuma", islem="tablo", dosya=self.f, yontem="yerlesik")
+        self.assertIn("Satır 1: Poz 1; Parça Mil; Adet 2; Malzeme C45", t)
+        self.assertIn("2 satır", t)
+        self.assertIn("1 sayfa", cagir("pdf_cizim_okuma", islem="bilgi", dosya=self.f, yontem="yerlesik"))
+
+    def test_hatalar(self):
+        Path(self.d + "/bos.pdf").write_bytes(b"%PDF-1.4\n1 0 obj\n<< /Type /Page >>\nendobj\n")
+        self.assertIn("OCR", cagir("pdf_cizim_okuma", islem="antet", dosya=self.d + "/bos.pdf", yontem="yerlesik"))
+        self.assertIn("bulunamadı", cagir("pdf_cizim_okuma", islem="bilgi", dosya=self.d + "/yok.pdf"))
+        self.assertIn("1 ile 1", cagir("pdf_cizim_okuma", islem="metin", dosya=self.f, sayfa=3, yontem="yerlesik"))
+
+
+class MetrajKesifTesti(unittest.TestCase):
+    def test_miktar(self):
+        self.assertIn("Miktar 7,560 (hacim m3)", cagir("metraj_kesif_cikarma", islem="miktar", boy=12, en=0.2, yukseklik=3, fire=5))
+
+    def test_kesif_ve_csv(self):
+        import tempfile
+
+        k = [{"poz": "1", "ad": "Radye beton", "birim": "m3", "boy": 10, "en": 8, "yukseklik": 0.5, "birim_fiyat": 3000},
+             {"poz": "2", "ad": "Duvar", "birim": "m2", "boy": 12, "yukseklik": 3, "birim_fiyat": 250},
+             {"poz": "2", "ad": "Pencere", "birim": "m2", "adet": 2, "boy": 1.2, "yukseklik": 1.4, "dus": True},
+             {"poz": "2", "ad": "Kapı", "birim": "m2", "boy": 0.9, "yukseklik": 2.1, "dus": True},
+             {"poz": "3", "ad": "Demir", "birim": "kg", "miktar": 1500}]
+        with tempfile.TemporaryDirectory() as d:
+            o = cagir("metraj_kesif_cikarma", islem="kesif", kalemler=k, kdv_orani=20, para_birimi="TL", csv_dosya=d + "/k.csv")
+            self.assertIn("30,750 m2 (düşülen 5,250)", o)
+            self.assertIn("tutar 7687,50 TL", o)
+            self.assertIn("Toplam (fiyatı verilen 2 poz): 127687,50 TL", o)
+            self.assertIn("KDV dahil genel toplam 153225,00 TL", o)
+            self.assertIn("pozlar: 3", o)
+            self.assertIn("3;Demir;kg;1500,000;;", Path(d + "/k.csv").read_text("utf-8-sig"))
+            self.assertIn("üzerine yazmadım", cagir("metraj_kesif_cikarma", islem="kesif", kalemler=k, csv_dosya=d + "/k.csv"))
+
+    def test_hatalar(self):
+        self.assertIn("farklı birim fiyatlar", cagir("metraj_kesif_cikarma", islem="kesif", kalemler=[{"poz": "1", "birim": "m", "boy": 1, "birim_fiyat": 5}, {"poz": "1", "birim": "m", "boy": 1, "birim_fiyat": 6}]))
+        self.assertIn("gerekli", cagir("metraj_kesif_cikarma", islem="kesif"))
 
 
 class YukleyiciTesti(unittest.TestCase):
