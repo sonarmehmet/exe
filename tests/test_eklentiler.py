@@ -15,7 +15,7 @@ ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hes
          "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme",
          "sonlu_eleman_on_analiz", "cnc_gcode_uretici", "talasli_imalat_zaman_maliyet", "uretim_planlama", "kalite_kontrol_spc",
          "malzeme_secimi", "motor_vfd_secimi", "plc_ladder_kod", "arduino_esp32_proje", "sensor_secimi_kalibrasyon",
-         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma"]
+         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma", "birim_fiyat_analizi", "hakedis_hazirlama", "is_programi_gantt", "yedekleme_senkron", "arsiv_islemleri"]
 _CACHE = {}
 
 
@@ -1617,6 +1617,147 @@ class MetrajKesifTesti(unittest.TestCase):
     def test_hatalar(self):
         self.assertIn("farklı birim fiyatlar", cagir("metraj_kesif_cikarma", islem="kesif", kalemler=[{"poz": "1", "birim": "m", "boy": 1, "birim_fiyat": 5}, {"poz": "1", "birim": "m", "boy": 1, "birim_fiyat": 6}]))
         self.assertIn("gerekli", cagir("metraj_kesif_cikarma", islem="kesif"))
+
+
+class BirimFiyatTesti(unittest.TestCase):
+    def test_analiz(self):
+        o = cagir("birim_fiyat_analizi", poz_adi="C25 beton", analiz_birimi="m3", malzeme=[{"ad": "Hazır beton", "birim": "m3", "miktar": 1, "fiyat": 2000, "fire": 2}, {"ad": "Katkı", "birim": "kg", "miktar": 2, "fiyat": "10,5"}],
+                  iscilik=[{"ad": "Usta", "miktar": 1.5, "fiyat": 200}, {"ad": "İşçi", "miktar": 3, "fiyat": 120}], makine=[{"ad": "Vibratör", "miktar": 0.5, "fiyat": 100}], genel_gider=10, kar=15, is_miktari=40)
+        self.assertIn("Doğrudan maliyet 2771,00", o)
+        self.assertIn("Genel gider yüzde 10,00: 277,10", o)
+        self.assertIn("Malzeme yüzde 74,4", o)
+        self.assertIn("birim fiyat 3505,3", o)
+
+    def test_yuzde_verilmezse_uygulanmaz_ve_hata(self):
+        self.assertIn("Genel gider yüzdesi verilmedi", cagir("birim_fiyat_analizi", malzeme=[{"miktar": 1, "fiyat": 5}]))
+        self.assertIn("fiyat gerekli", cagir("birim_fiyat_analizi", malzeme=[{"ad": "x", "miktar": 1}]))
+        self.assertIn("En az bir", cagir("birim_fiyat_analizi"))
+
+
+class HakedisTesti(unittest.TestCase):
+    def test_fiyat_farki(self):
+        o = cagir("hakedis_hazirlama", islem="fiyat_farki", a=0.10, katsayilar=[{"ad": "İşçilik", "b": 0.4, "endeks": 120, "temel_endeks": 100}, {"ad": "Demir", "b": 0.5, "endeks": 130, "temel_endeks": 100}], hakedis_tutari=500000)
+        self.assertIn("Pn = 1,2300", o)
+        self.assertIn("fiyat farkı 115000,00", o)
+        self.assertIn("toplamı 1 olmalı", cagir("hakedis_hazirlama", islem="fiyat_farki", a=0.2, katsayilar=[{"b": 0.4, "endeks": 1, "temel_endeks": 1}], hakedis_tutari=5))
+
+    def test_cetvel(self):
+        o = cagir("hakedis_hazirlama", islem="cetvel", kalemler=[{"poz": "1", "ad": "Beton", "birim": "m3", "sozlesme_miktari": 120, "birim_fiyat": 3000, "onceki_miktar": 40, "bu_donem_miktari": 30},
+                                                               {"poz": "2", "ad": "Demir", "birim": "kg", "sozlesme_miktari": 10000, "birim_fiyat": 30, "onceki_miktar": 4000, "bu_donem_miktari": 7000}],
+                  fiyat_farki=20000, kdv_orani=20, kesintiler=[{"ad": "Damga", "oran": 0.948}, {"ad": "Teminat", "oran": 6}], avans_mahsubu=30000)
+        self.assertIn("bu dönem tutarı 300000,00", o)
+        self.assertIn("gerçekleşme yüzde 58,3", o)
+        self.assertIn("Net ödenecek tutar: 333156,00", o)
+        self.assertIn("2 kalemi sözleşme miktarını aşıyor", o)
+        self.assertIn("KDV oranı verilmedi", cagir("hakedis_hazirlama", islem="cetvel", kalemler=[{"birim_fiyat": 1, "bu_donem_miktari": 1}]))
+
+
+class GanttTesti(unittest.TestCase):
+    ISLER = [{"id": "A", "ad": "Kazı", "sure": 5}, {"id": "B", "ad": "Temel", "sure": 10, "onceller": ["A"]}, {"id": "C", "ad": "Drenaj", "sure": 3, "onceller": ["A"]},
+             {"id": "D", "ad": "Duvar", "sure": 8, "onceller": ["B"]}, {"id": "E", "ad": "Çatı", "sure": 4, "onceller": ["D", {"id": "C", "gecikme": 2}]}]
+
+    def test_kritik_yol_ve_takvim(self):
+        o = cagir("is_programi_gantt", isler=self.ISLER, baslangic_tarihi="2027-03-01")
+        self.assertIn("Proje süresi 27 gün. Kritik yol: A > B > D > E", o)
+        self.assertIn("C Drenaj: süre 3, erken 5-8, geç 18-21, bolluk 13", o)
+        self.assertIn("A Kazı: süre 5, erken 0-5, geç 0-5, bolluk 0 (kritik), tarih 01.03.2027 - 05.03.2027", o)
+        self.assertIn("tahmini bitiş 06.04.2027", o)
+
+    def test_pert_ve_hatalar(self):
+        o = cagir("is_programi_gantt", isler=[{"id": 1, "sure": {"iyimser": 2, "olasi": 4, "kotumser": 12}}, {"id": 2, "sure": {"iyimser": 1, "olasi": 2, "kotumser": 3}, "onceller": [1]}], hedef_sure=9)
+        self.assertIn("standart sapması 1,7", o)
+        self.assertIn("bitme olasılığı yüzde 88", o)
+        self.assertIn("döngü", cagir("is_programi_gantt", isler=[{"id": "A", "sure": 1, "onceller": ["B"]}, {"id": "B", "sure": 1, "onceller": ["A"]}]))
+        self.assertIn("listede yok", cagir("is_programi_gantt", isler=[{"id": "A", "sure": 1, "onceller": ["Z"]}]))
+
+
+class YedeklemeTesti(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._td = tempfile.TemporaryDirectory()
+        self.d = Path(self._td.name)
+        (self.d / "k" / "alt").mkdir(parents=True)
+        (self.d / "k" / "a.txt").write_text("aaa")
+        (self.d / "k" / "alt" / "b.txt").write_text("bbbb")
+        (self.d / "k" / "t.tmp").write_text("x")
+        self.a = dict(kaynak=str(self.d / "k"), hedef=str(self.d / "h"), haric=["*.tmp"])
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def test_artimli_yedek_ve_dogrulama(self):
+        o = cagir("yedekleme_senkron", islem="onizleme", **self.a)
+        self.assertIn("yeni 2, değişen 0", o)
+        self.assertFalse((self.d / "h").exists())
+        self.assertIn("kopyalanan 2", cagir("yedekleme_senkron", islem="yedekle", **self.a))
+        self.assertIn("atlanan 2", cagir("yedekleme_senkron", islem="yedekle", **self.a))
+        (self.d / "k" / "a.txt").write_text("aaaa-degisti")
+        o = cagir("yedekleme_senkron", islem="yedekle", **self.a)
+        self.assertIn("değişen 1", o)
+        self.assertIn("eski sürümü _eski_surumler", o)
+        self.assertEqual(len(list((self.d / "h" / "_eski_surumler").rglob("a.txt"))), 1)
+        self.assertIn("birebir aynı", cagir("yedekleme_senkron", islem="dogrula", **self.a))
+        (self.d / "h" / "alt" / "b.txt").write_text("BOZUK")
+        self.assertIn("farklı 1", cagir("yedekleme_senkron", islem="dogrula", **self.a))
+        self.assertTrue((self.d / "k" / "t.tmp").exists())
+
+    def test_geri_yukle_ve_guvenlik(self):
+        cagir("yedekleme_senkron", islem="yedekle", **self.a)
+        r = cagir("yedekleme_senkron", islem="geri_yukle", kaynak=str(self.d / "h"), hedef=str(self.d / "r"))
+        self.assertIn("2 dosya kopyalandı", r)
+        self.assertIn("atlanan 2", cagir("yedekleme_senkron", islem="geri_yukle", kaynak=str(self.d / "h"), hedef=str(self.d / "r")))
+        self.assertIn("aynı klasör", cagir("yedekleme_senkron", islem="yedekle", kaynak=str(self.d / "k"), hedef=str(self.d / "k")))
+        self.assertIn("kendini kopyalar", cagir("yedekleme_senkron", islem="yedekle", kaynak=str(self.d / "k" / "alt"), hedef=str(self.d / "k")))
+
+
+class ArsivTesti(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._td = tempfile.TemporaryDirectory()
+        self.d = Path(self._td.name)
+        (self.d / "k" / "alt").mkdir(parents=True)
+        (self.d / "k" / "a.txt").write_text("aaa")
+        (self.d / "k" / "alt" / "b.txt").write_text("bbbb")
+        (self.d / "k" / "t.tmp").write_text("x")
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def test_olustur_listele_cikar(self):
+        for ext in ("zip", "tar.gz", "tar.xz"):
+            a = str(self.d / f"a.{ext}")
+            self.assertIn("2 dosya", cagir("arsiv_islemleri", islem="olustur", arsiv=a, kaynaklar=[str(self.d / "k")], haric=["*.tmp"]))
+            self.assertIn("k/alt/b.txt (4 bayt)", cagir("arsiv_islemleri", islem="listele", arsiv=a))
+            h = str(self.d / f"o_{ext}")
+            self.assertIn("2 dosya (7 bayt)", cagir("arsiv_islemleri", islem="cikar", arsiv=a, hedef=h))
+            self.assertEqual((Path(h) / "k" / "alt" / "b.txt").read_text(), "bbbb")
+        a = str(self.d / "a.zip")
+        self.assertIn("atlanan 2", cagir("arsiv_islemleri", islem="cikar", arsiv=a, hedef=str(self.d / "o_zip")))
+        self.assertIn("üzerine yazmadım", cagir("arsiv_islemleri", islem="olustur", arsiv=a, kaynaklar=[str(self.d / "k")]))
+
+    def test_guvenlik(self):
+        import io
+        import tarfile
+        import zipfile
+
+        with zipfile.ZipFile(self.d / "kotu.zip", "w") as z:
+            z.writestr("../kacak.txt", "x")
+            z.writestr("/abs.txt", "x")
+            z.writestr("ok.txt", "ok")
+        self.assertIn("güvensiz yol", cagir("arsiv_islemleri", islem="listele", arsiv=str(self.d / "kotu.zip")))
+        self.assertIn("reddedilen 2", cagir("arsiv_islemleri", islem="cikar", arsiv=str(self.d / "kotu.zip"), hedef=str(self.d / "oz")))
+        self.assertFalse((self.d / "kacak.txt").exists())
+        with tarfile.open(self.d / "kotu.tar", "w") as tf:
+            ti = tarfile.TarInfo("l")
+            ti.type = tarfile.SYMTYPE
+            ti.linkname = "/etc/passwd"
+            tf.addfile(ti)
+        self.assertIn("reddedilen 1", cagir("arsiv_islemleri", islem="cikar", arsiv=str(self.d / "kotu.tar"), hedef=str(self.d / "ot")))
+        self.assertIn("uzantısı", cagir("arsiv_islemleri", islem="listele", arsiv=str(self.d / "x.rar")))
+        (self.d / "bozuk.zip").write_text("x")
+        self.assertIn("bozuk", cagir("arsiv_islemleri", islem="listele", arsiv=str(self.d / "bozuk.zip")))
 
 
 class YukleyiciTesti(unittest.TestCase):
