@@ -176,11 +176,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 |---|---|---|---|
 | S051 | dxf_cizim_olusturma | `ezdxf` ile çizgi, daire, yazı, katman; basit plan çizimi | BİTTİ |
 | S052 | dxf_okuma_metraj | DXF'ten uzunluk, alan, blok sayısı çıkarma | BİTTİ |
-| S053 | teknik_resim_okuma | Çizim notları, ölçü, tolerans ve yüzey işareti açıklama | BOŞ |
-| S054 | model_3b_uretici | CadQuery/trimesh ile parametrik parça, STL çıktısı | BOŞ |
-| S055 | uc_boyutlu_baski_hazirlik | Dilimleme ayarı, malzeme, destek ve süre tahmini | BOŞ |
-| S056 | pdf_cizim_okuma | PDF çizimden metin ve tablo çıkarma, antet bilgisi | BOŞ |
-| S057 | metraj_kesif_cikarma | Kalem kalem metraj, birim fiyat çarpımı, kesif tablosu | BOŞ |
+| S053 | teknik_resim_okuma | Çizim notları, ölçü, tolerans ve yüzey işareti açıklama | ALINDI (Claude-3) |
+| S054 | model_3b_uretici | CadQuery/trimesh ile parametrik parça, STL çıktısı | ALINDI (Claude-3) |
+| S055 | uc_boyutlu_baski_hazirlik | Dilimleme ayarı, malzeme, destek ve süre tahmini | ALINDI (Claude-3) |
+| S056 | pdf_cizim_okuma | PDF çizimden metin ve tablo çıkarma, antet bilgisi | ALINDI (Claude-3) |
+| S057 | metraj_kesif_cikarma | Kalem kalem metraj, birim fiyat çarpımı, kesif tablosu | ALINDI (Claude-3) |
 | S058 | birim_fiyat_analizi | Analiz formu: malzeme + işçilik + makine + genel gider | BOŞ |
 | S059 | hakedis_hazirlama | Hakediş cetveli, kesintiler, fiyat farkı hesabı | BOŞ |
 | S060 | is_programi_gantt | Gantt, kritik yol, bağımlılık ve süre hesabı | BOŞ |
