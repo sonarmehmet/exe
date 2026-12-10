@@ -1358,7 +1358,8 @@ class YukleyiciTesti(unittest.TestCase):
             with mock.patch.object(selfdev, "plugins_dir", return_value=Path(td) / "yok"), mock.patch.object(selfdev, "bundled_plugins_dir", return_value=DIR), mock.patch.object(selfdev.paths, "DATA_DIR", Path(td)):
                 selfdev.load_plugins(reg)
             durum = json.loads((Path(td) / "plugins_durum.json").read_text("utf-8"))
-        self.assertEqual({x["ad"] for x in durum["yuklenen"]}, set(ADLAR))
+        # Başka eklentiler (kendi test dosyaları var) klasöre eklenebilir; ADLAR içindekilerin hepsi yüklenmeli.
+        self.assertLessEqual(set(ADLAR), {x["ad"] for x in durum["yuklenen"]})
         self.assertEqual(durum["atlanan"], [])
         self.assertIn("16,98", reg.tools["elektrik_tesisat_hesabi"].handler()({"islem": "akim", "guc_kw": 10}, None))
 
