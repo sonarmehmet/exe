@@ -15,7 +15,7 @@ ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hes
          "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme",
          "sonlu_eleman_on_analiz", "cnc_gcode_uretici", "talasli_imalat_zaman_maliyet", "uretim_planlama", "kalite_kontrol_spc",
          "malzeme_secimi", "motor_vfd_secimi", "plc_ladder_kod", "arduino_esp32_proje", "sensor_secimi_kalibrasyon",
-         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma", "birim_fiyat_analizi", "hakedis_hazirlama", "is_programi_gantt", "yedekleme_senkron", "arsiv_islemleri", "pdf_islemleri", "ocr_metin_cikarma", "gorsel_duzenleme", "ses_video_donusturme", "hatirlatici_ajanda"]
+         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma", "birim_fiyat_analizi", "hakedis_hazirlama", "is_programi_gantt", "yedekleme_senkron", "arsiv_islemleri", "pdf_islemleri", "ocr_metin_cikarma", "gorsel_duzenleme", "ses_video_donusturme", "hatirlatici_ajanda", "sistem_bakim_temizlik", "ag_tanilama", "yazilim_kurulum_guncelleme", "parola_guvenlik", "git_github_yardimcisi"]
 _CACHE = {}
 
 
@@ -1983,6 +1983,174 @@ class AjandaTesti(unittest.TestCase):
         self.assertIn("tarih gerekli", self.c(islem="ekle", baslik="x", tur="etkinlik"))
         self.assertIn("bulunamadı", self.c(islem="tamamla", id=99))
         self.assertIn("baslik", self.c(islem="ekle"))
+
+
+class GitYardimciTesti(unittest.TestCase):
+    def setUp(self):
+        import shutil
+        import subprocess
+        import tempfile
+
+        if shutil.which("git") is None:
+            self.skipTest("git yok")
+        self._td = tempfile.TemporaryDirectory()
+        self.r = self._td.name
+        subprocess.run(["git", "init", "-q", "-b", "main", self.r], check=True)
+        for k, v in (("user.email", "t@t.t"), ("user.name", "T")):
+            subprocess.run(["git", "-C", self.r, "config", k, v], check=True)
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def c(self, **kw):
+        return cagir("git_github_yardimcisi", depo=self.r, **kw)
+
+    def test_akis(self):
+        (Path(self.r) / "a.txt").write_text("1\n2\n")
+        (Path(self.r) / ".env").write_text("S=1")
+        self.assertIn("izlenmeyen 2", self.c(islem="durum"))
+        self.assertIn("Hassas", self.c(islem="commit", mesaj="ilk", hepsi=True))
+        (Path(self.r) / ".env").unlink()
+        self.assertIn("Önizleme", self.c(islem="commit", mesaj="ilk | x", hepsi=True))
+        self.assertIn("Commit yapıldı", self.c(islem="commit", mesaj="ilk", hepsi=True, onay=True))
+        self.assertIn("Son 1 commit", self.c(islem="gecmis"))
+        (Path(self.r) / "a.txt").write_text("1\n2\n3\n")
+        self.assertIn("+1 -0", self.c(islem="fark"))
+        run = yukle("git_github_yardimcisi").run
+        self.assertIn("Yeni dal feature-x", run({"islem": "dal_olustur", "depo": self.r, "ad": "feature-x"}))
+        self.assertIn("Dal adı", run({"islem": "dal_olustur", "depo": self.r, "ad": "--delete"}))
+        self.assertIn("2 yerel dal", self.c(islem="dallar"))
+        self.assertIn("remote", self.c(islem="gonder", onay=True))
+
+    def test_hatalar(self):
+        self.assertIn("git deposu değil", cagir("git_github_yardimcisi", islem="durum", depo="/tmp"))
+        self.assertIn("depo", cagir("git_github_yardimcisi", islem="durum"))
+        self.assertIn("Push reddedildi", self.c(islem="hata_ayikla", hata_metni="! [rejected] main (non-fast-forward)"))
+        self.assertIn("bulamadım", self.c(islem="hata_ayikla", hata_metni="qqq"))
+
+
+class SistemBakimTesti(unittest.TestCase):
+    def test_akis(self):
+        import os
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "proje"
+            d.mkdir()
+            for i, (n, g) in enumerate([("a.bin", 10), ("b.bin", 1), ("c.txt", 30)]):
+                f = d / n
+                f.write_bytes(b"x" * 10000 * (i + 1))
+                t = time.time() - g * 86400
+                os.utime(f, (t, t))
+            self.assertIn("boş", cagir("sistem_bakim_temizlik", islem="disk"))
+            self.assertIn("c.txt", cagir("sistem_bakim_temizlik", islem="buyuk", klasor=str(d), adet=1))
+            self.assertIn("2 dosya", cagir("sistem_bakim_temizlik", islem="tara", klasor=str(d)))
+            self.assertIn("hiçbir şey silinmedi", cagir("sistem_bakim_temizlik", islem="temizle", klasor=str(d)))
+            self.assertEqual(len(list(d.iterdir())), 3)
+            self.assertIn("2 dosya silindi", cagir("sistem_bakim_temizlik", islem="temizle", klasor=str(d), onay=True))
+            self.assertEqual([x.name for x in d.iterdir()], ["b.bin"])
+        self.assertIn("üst düzey", cagir("sistem_bakim_temizlik", islem="temizle", klasor="/"))
+        self.assertIn("gerekli", cagir("sistem_bakim_temizlik", islem="buyuk"))
+
+
+class AgTanilamaTesti(unittest.TestCase):
+    def test_port_dns(self):
+        import socket
+
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        s.listen(1)
+        pt = s.getsockname()[1]
+        try:
+            self.assertIn("açık", cagir("ag_tanilama", islem="port", ana="127.0.0.1", port=pt))
+        finally:
+            s.close()
+        self.assertIn("kapalı", cagir("ag_tanilama", islem="port", ana="127.0.0.1", port=pt))
+        self.assertIn("1 ile 65535", cagir("ag_tanilama", islem="port", ana="localhost", port=70000))
+        self.assertIn("geçersiz", cagir("ag_tanilama", islem="ping", ana="-c1 x"))
+        self.assertIn("gerekli", cagir("ag_tanilama", islem="dns"))
+        self.assertIn("Bilgisayar adı", cagir("ag_tanilama", islem="yerel"))
+
+    def test_ping_ayrisma(self):
+        m = yukle("ag_tanilama")
+        self.assertEqual(m._ping_ayrisr("4 packets transmitted, 4 received, 0% packet loss\nrtt min/avg/max/mdev = 1.0/12.5/20.0/3.0 ms", 4), (4, 4, 12.5))
+        self.assertEqual(m._ping_ayrisr("Packets: Sent = 4, Received = 3, Lost = 1\nMinimum = 1ms, Maximum = 9ms, Average = 5ms", 4), (4, 3, 5.0))
+        self.assertIn("x.com", m._ping_args("x.com", 2))
+
+
+class YazilimKurulumTesti(unittest.TestCase):
+    def test_argumanlar(self):
+        m = yukle("yazilim_kurulum_guncelleme")
+        a = m._args("kur", {"paket_id": "Mozilla.Firefox"})
+        self.assertEqual(a[:4], ["install", "--id", "Mozilla.Firefox", "--exact"])
+        self.assertIn("--all", m._args("guncelle", {"paket_id": "hepsi"}))
+        for kotu in ("x; rm -rf", "-h", ""):
+            with self.assertRaises(m._Hata):
+                m._args("kur", {"paket_id": kotu})
+        with self.assertRaises(m._Hata):
+            m._args("ara", {"sorgu": "--x"})
+
+    def test_onay_ve_platform(self):
+        from unittest import mock
+
+        m = yukle("yazilim_kurulum_guncelleme")
+        with mock.patch.object(m, "_winget", return_value="winget"), mock.patch.object(m, "_calistir") as cal:
+            self.assertIn("Önizleme", m.run({"islem": "kur", "paket_id": "VideoLAN.VLC"}))
+            cal.assert_not_called()
+            cal.return_value = (0, "Başarıyla yüklendi")
+            self.assertIn("işlem tamamlandı", m.run({"islem": "kur", "paket_id": "VideoLAN.VLC", "onay": True}))
+            cal.assert_called_once()
+        import sys
+
+        if not sys.platform.startswith("win"):
+            self.assertIn("yalnız Windows", m.run({"islem": "ara", "sorgu": "vlc"}))
+
+
+class ParolaGuvenlikTesti(unittest.TestCase):
+    def c(self, **kw):
+        return cagir("parola_guvenlik", **kw)
+
+    def test_guc(self):
+        o = self.c(islem="guc", parola="Qwerty123!")
+        self.assertIn("çok zayıf", o)
+        self.assertNotIn("Qwerty123!", o)
+        self.assertIn("çok güçlü", self.c(islem="guc", parola="vK8#mQz2!pL5@xRt"))
+        self.assertIn("gerekli", self.c(islem="guc"))
+
+    def test_uret(self):
+        o = self.c(islem="uret", uzunluk=20)
+        self.assertIn("20", o)
+        self.assertTrue(self.c(islem="kontrol_listesi"))
+
+    def test_sizinti_sahte_ag(self):
+        import hashlib
+        from unittest import mock
+
+        m = yukle("parola_guvenlik")
+        sha = hashlib.sha1(b"password").hexdigest().upper()
+        govde = f"{sha[5:]}:12345\nAAAAA00000000000000000000000000000A:1\n".encode()
+        istekler = []
+
+        class Yanit:
+            def __enter__(s):
+                return s
+
+            def __exit__(s, *a):
+                return False
+
+            def read(s, *a):
+                return govde
+
+        def sahte(req, *a, **k):
+            istekler.append(getattr(req, "full_url", str(req)))
+            return Yanit()
+
+        with mock.patch("urllib.request.urlopen", sahte):
+            o = m.run({"islem": "sizinti", "parola": "password"})
+        self.assertIn("12345", o.replace(".", ""))
+        self.assertTrue(all("/range/" in u and sha[5:] not in u and not u.endswith("password") for u in istekler))
+        self.assertTrue(any(sha[:5] in u for u in istekler))
 
 
 class YukleyiciTesti(unittest.TestCase):
