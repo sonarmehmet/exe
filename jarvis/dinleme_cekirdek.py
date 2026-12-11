@@ -70,7 +70,8 @@ def parse(text: str) -> Cozum:
             idx = k
             used = 1
             break
-        if k + 1 < len(toks) and _wake_puani(toks[k] + toks[k + 1]) >= 0.66:  # 'caz vis'
+        if (k + 1 < len(toks) and len(toks[k]) <= 4 and len(toks[k + 1]) <= 4
+                and _wake_puani(toks[k] + toks[k + 1]) >= 0.66):  # 'caz vis' (yalnız kısa parçalar)
             idx = k
             used = 2
             break

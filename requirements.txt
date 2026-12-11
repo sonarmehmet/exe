@@ -14,6 +14,8 @@ zeroconf==0.154.0
 segno==1.6.6
 pypdfium2==5.15.2
 pythonnet==3.2.1
+# Arkada dinleme (isteğe bağlı): kurulu değilse JARVIS eskisi gibi çalışır. Sürümü kurarken `pip install faster-whisper` ile en güncelini alıp buraya sabitleyin.
+faster-whisper
 
 # Yukarıdakilerin bağımlılıkları (pip freeze çıktısı; sürümler sabit)
 annotated-types==0.8.0

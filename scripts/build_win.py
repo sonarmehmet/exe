@@ -25,7 +25,8 @@ DATA_DIRS = [
     ("jarvis/ui/phone", "jarvis/ui/phone"),  # telefon arayüzü
     ("jarvis/prompts", "jarvis/prompts"),  # karakter talimatları
 ]
-HIDDEN = ["clr", "segno", "pypdfium2", "webview.platforms.winforms", "webview.platforms.edgechromium"]
+HIDDEN = ["clr", "segno", "pypdfium2", "webview.platforms.winforms", "webview.platforms.edgechromium",
+          "faster_whisper", "ctranslate2", "tokenizers", "onnxruntime", "av"]  # arkada dinleme (yerel Whisper); kurulu değilse atlanır
 
 
 def main() -> int:
