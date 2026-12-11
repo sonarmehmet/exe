@@ -76,7 +76,7 @@ PLUGIN = {
 
 # (kimlik, jeton, Türkçe ad, anahtar notu, açıklama, takma adlar). Kimlik ve jetonlar depodaki layerStateTokenReservations.json ile aynıdır.
 KATMANLAR = (
-    ("flights", "f", "Canlı uçuşlar", "anahtarsız", "OpenSky ve adsb.lol ile on binlerce canlı uçak", ("ucak", "ucuslar", "ucus", "ucaklar", "ucuslar", "trafik uc")),
+    ("flights", "f", "Canlı uçuşlar", "anahtarsız", "OpenSky ve adsb.lol ile on binlerce canlı uçak", ("ucak", "ucuslar", "ucus", "ucaklar")),
     ("military", "m", "Askeri uçuşlar", "anahtarsız", "adsb.lol askeri uçak trafiği", ("askeri", "askeri ucak", "askeri ucuslar")),
     ("gnss-integrity", "3", "GNSS bütünlüğü", "anahtarsız", "bölgesel navigasyon doğruluk puanları", ("gnss", "gps", "karistirma")),
     ("fire-perimeters", "2", "Yangın sınırları", "anahtarsız", "yangın olay sınırları", ("yangin siniri", "yangin sinirlari", "yangin cevresi")),
@@ -151,11 +151,12 @@ def katman_coz(metin):
                 hedef = satir
                 break
         if hedef is None:
+            en_iyi = 0
             for satir in KATMANLAR:
                 adlar = tuple(_sade(a) for a in satir[5]) + (_sade(satir[2]),)
-                if any(ham in a or (len(a) >= 4 and a in ham) for a in adlar):
-                    hedef = satir
-                    break
+                for a in adlar:
+                    if len(a) >= 4 and (a in ham or ham in a) and len(a) > en_iyi:
+                        en_iyi, hedef = len(a), satir
         if hedef is None:
             yok.append(ham)
         elif hedef not in bulunan:
@@ -701,7 +702,7 @@ def ucak_ozeti(govde_json, lat, lon, yaricap, adet=8):
         if irtifa is not None:
             ek.append("%s metre irtifa" % _bicim(irtifa, 0))
         if hiz is not None:
-            ek.append("%s km/s hız".replace("km/s", "kilometre/saat") % _bicim(hiz * 3.6, 0))
+            ek.append("%s kilometre/saat hız" % _bicim(hiz * 3.6, 0))
         cumle.append("%s%s, %s kilometre uzakta%s%s" % (ad, " (%s)" % ulke if ulke else "", _bicim(d, 1), yer, ", " + ", ".join(ek) if ek else ""))
     return len(yakin), cumle
 
