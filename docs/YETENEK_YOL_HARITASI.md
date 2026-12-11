@@ -199,10 +199,10 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S068 | pencere_yonetimi | Pencere listele, odakla, yerleştir, ekranlar arası taşı | BOŞ |
 | S069 | gorev_zamanlayici | Zamanlı görev, tekrarlı iş, geri sayım | BOŞ |
 | S070 | hatirlatici_ajanda | Hatırlatıcı, yapılacaklar, takvim notları | BİTTİ |
-| S071 | sistem_bakim_temizlik | Geçici dosya, disk analizi, başlangıç programları (silme onaylı) | BOŞ |
-| S072 | ag_tanilama | Ping, DNS, port, hız, Wi-Fi sorun giderme | BOŞ |
-| S073 | yazilim_kurulum_guncelleme | winget ile arama, kurma, güncelleme listesi (onaylı) | BOŞ |
-| S074 | parola_guvenlik | Parola gücü, güvenli parola üretici, güvenlik kontrol listesi | BOŞ |
+| S071 | sistem_bakim_temizlik | Geçici dosya, disk analizi, başlangıç programları (silme onaylı) | ALINDI (Claude-3) |
+| S072 | ag_tanilama | Ping, DNS, port, hız, Wi-Fi sorun giderme | ALINDI (Claude-3) |
+| S073 | yazilim_kurulum_guncelleme | winget ile arama, kurma, güncelleme listesi (onaylı) | ALINDI (Claude-3) |
+| S074 | parola_guvenlik | Parola gücü, güvenli parola üretici, güvenlik kontrol listesi | ALINDI (Claude-3) |
 | S075 | ekran_kaydi_alinti | Ekran kaydı, bölge alıntısı, kayıt klasörü yönetimi | BOŞ |
 | S076 | panoda_gecmis_yoneticisi | Pano geçmişi, sık kullanılan metin parçaları | BOŞ |
 | S077 | sesli_komut_ayarlari | Ses, mikrofon, konuşma hızı, uyandırma ayarları | BOŞ |
@@ -212,7 +212,7 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 
 | No | Eklenti adı | Kapsam | Durum |
 |---|---|---|---|
-| S079 | git_github_yardimcisi | Durum, commit, dal, fark özeti, hata ayıklama | BOŞ |
+| S079 | git_github_yardimcisi | Durum, commit, dal, fark özeti, hata ayıklama | ALINDI (Claude-3) |
 | S080 | sql_veritabani | SQLite sorgu, tablo oluşturma, CSV'den içe aktarma | BOŞ |
 | S081 | web_arastirma | Sayfa özeti, bağlantı çıkarma, çoklu kaynak karşılaştırma | BOŞ |
 | S082 | api_istemcisi | REST isteği, JSON biçimlendirme, başlık ve yetki yönetimi | BOŞ |
