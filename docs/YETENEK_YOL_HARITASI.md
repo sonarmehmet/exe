@@ -213,12 +213,12 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | No | Eklenti adı | Kapsam | Durum |
 |---|---|---|---|
 | S079 | git_github_yardimcisi | Durum, commit, dal, fark özeti, hata ayıklama | BİTTİ |
-| S080 | sql_veritabani | SQLite sorgu, tablo oluşturma, CSV'den içe aktarma | BOŞ |
+| S080 | sql_veritabani | SQLite sorgu, tablo oluşturma, CSV'den içe aktarma | ALINDI (Claude-3) |
 | S081 | web_arastirma | Sayfa özeti, bağlantı çıkarma, çoklu kaynak karşılaştırma | BOŞ |
-| S082 | api_istemcisi | REST isteği, JSON biçimlendirme, başlık ve yetki yönetimi | BOŞ |
-| S083 | regex_metin_isleme | Regex üretme ve test, toplu metin dönüştürme | BOŞ |
-| S084 | kod_inceleme_hata_ayiklama | Hata izi okuma, olası neden, düzeltme önerisi | BOŞ |
-| S085 | test_yazma | pytest taslağı, sınır durum listesi, örnek veri üretimi | BOŞ |
+| S082 | api_istemcisi | REST isteği, JSON biçimlendirme, başlık ve yetki yönetimi | ALINDI (Claude-3) |
+| S083 | regex_metin_isleme | Regex üretme ve test, toplu metin dönüştürme | ALINDI (Claude-3) |
+| S084 | kod_inceleme_hata_ayiklama | Hata izi okuma, olası neden, düzeltme önerisi | ALINDI (Claude-3) |
+| S085 | test_yazma | pytest taslağı, sınır durum listesi, örnek veri üretimi | ALINDI (Claude-3) |
 | S086 | kod_dokumantasyon | Docstring, README, işlev özeti, kullanım örnekleri | BOŞ |
 | S087 | javascript_node_araclari | Node betiği, npm komutları, paket.json oluşturma | BOŞ |
 | S088 | web_sitesi_olusturma | Çok sayfalı statik site, form, stil, yerel önizleme | BOŞ |
