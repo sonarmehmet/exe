@@ -123,6 +123,16 @@ class Kapi:
             return True
         return False
 
+    def zorla_ac(self, simdi: float) -> None:
+        """Bas-konuş: tuş basılıyken kapı açık kalır (uykudaysa da AKTIF'e geçer)."""
+        self.durum = AKTIF
+        self.son_etkinlik = simdi
+
+    def birak(self, simdi: float, kalan: float = 1.5) -> None:
+        """Tuş bırakıldı: kapı `kalan` sn sonra kapanacak şekilde ayarlanır."""
+        if self.durum == AKTIF:
+            self.son_etkinlik = simdi - self.aktif_sure + kalan
+
     def model_konustu(self, simdi: float) -> None:
         if self.durum == AKTIF:
             self.son_etkinlik = max(self.son_etkinlik, simdi)
@@ -294,3 +304,24 @@ def obsidian_kasalari(obsidian_json: Path) -> list[dict[str, Any]]:
             out.append({"yol": v["path"], "acik": bool(v.get("open")), "ts": v.get("ts") or 0})
     out.sort(key=lambda x: (not x["acik"], -(x["ts"] or 0)))
     return out
+
+
+_TUS = {"ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10, "win": 0x5B, "space": 0x20, "bosluk": 0x20,
+        "tab": 0x09, "caps": 0x14}
+
+
+def kisayol_tuslari(spec: str) -> list[int]:
+    """'ctrl+alt+j' -> sanal tuş kodları. Tanınmayan parça varsa boş liste (kısayol kapalı)."""
+    kodlar: list[int] = []
+    for parca in str(spec or "").lower().replace(" ", "").split("+"):
+        if not parca:
+            return []
+        if parca in _TUS:
+            kodlar.append(_TUS[parca])
+        elif len(parca) == 1 and (parca.isalnum() and parca.isascii()):
+            kodlar.append(ord(parca.upper()))
+        elif parca.startswith("f") and parca[1:].isdigit() and 1 <= int(parca[1:]) <= 12:
+            kodlar.append(0x70 + int(parca[1:]) - 1)
+        else:
+            return []
+    return kodlar if len(kodlar) >= 2 or (kodlar and kodlar[0] >= 0x70) else []

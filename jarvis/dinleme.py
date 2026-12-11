@@ -21,6 +21,7 @@ import datetime as dt
 import json
 import os
 import queue as _queue
+import sys
 import threading
 import time
 from pathlib import Path
@@ -44,6 +45,7 @@ VARSAYILAN: dict[str, Any] = {
     "toplama_dk": 10,         # konuşma kaç dakika durunca not yazılsın
     "obsidian_klasor": "",    # Obsidian kasasının yolu; boşsa Obsidian'a yazılmaz
     "saklama_gun": 0,         # 0 = süresiz; N = N günden eski kayıt ve notlar silinir
+    "kisayol": "ctrl+alt+j",  # bas-konuş: basılı tutunca kapı açılır, bırakınca kapanır ("" = kapalı)
 }
 
 D: "Dinleyici | None" = None
@@ -198,6 +200,43 @@ class Dinleyici:
             t.start()
             self.iplikler.append(t)
         self._akis_ac()
+        if sys.platform == "win32" and str(self.cfg.get("kisayol") or "").strip():
+            t = threading.Thread(target=self._kisayol_dongusu, name="dinleme-kisayol", daemon=True)
+            t.start()
+            self.iplikler.append(t)
+
+    # -- bas-konuş kısayolu (Windows, ek paket gerekmez) -----------------------------------------
+    def _kisayol_dongusu(self) -> None:
+        try:
+            import ctypes
+            tuslar = C.kisayol_tuslari(str(self.cfg.get("kisayol")))
+            if not tuslar:
+                return
+            durum = ctypes.windll.user32.GetAsyncKeyState
+        except Exception as exc:
+            log("dinleme: kısayol kurulamadı:", repr(exc)[:80])
+            return
+        basili = False
+        while not self.durdur:
+            try:
+                simdi_basili = all(durum(k) & 0x8000 for k in tuslar)
+            except Exception:
+                return
+            if simdi_basili and not basili:
+                self._kisayol_bas()
+            elif simdi_basili:
+                self.kapi.zorla_ac(time.monotonic())
+            elif basili:
+                self.kapi.birak(time.monotonic(), 1.5)
+            basili = simdi_basili
+            time.sleep(0.05)
+
+    def _kisayol_bas(self) -> None:
+        self.kapi.zorla_ac(time.monotonic())
+        with self.kilit:
+            self._sonrasi.clear()  # tuşa basmadan önceki ortam sesi Gemini'ye gitmesin
+        if self._uyuyor_mu():
+            threading.Thread(target=self._uyan, args=(b"",), name="dinleme-uyan", daemon=True).start()
 
     def _akis_ac(self) -> None:
         try:

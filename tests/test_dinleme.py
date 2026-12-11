@@ -356,6 +356,29 @@ class BeyinEklentisiTesti(unittest.TestCase):
         self.assertTrue(self.mod.run({"islem": "bugun", "gun": "31/12/2026"}).startswith("Yapılamadı"))
 
 
+class KisayolTesti(unittest.TestCase):
+    def test_tus_cozumu(self):
+        self.assertEqual(C.kisayol_tuslari("ctrl+alt+j"), [0x11, 0x12, ord("J")])
+        self.assertEqual(C.kisayol_tuslari("Ctrl + Shift + F9"), [0x11, 0x10, 0x78])
+        self.assertEqual(C.kisayol_tuslari("f8"), [0x77])
+        for kotu in ("", "j", "ctrl+", "ctrl+ğ", "ctrl+f13", "ctrl+bilinmeyen"):
+            self.assertEqual(C.kisayol_tuslari(kotu), [], kotu)
+
+    def test_bas_konus_kapiyi_acar_ve_birakinca_kapatir(self):
+        k = C.Kapi(aktif_sure=45)
+        k.konusma_bitti("Jarvis uyu", 0.0)
+        k.zorla_ac(100.0)
+        self.assertTrue(k.acik_mi(130.0))
+        k.birak(130.0, 1.5)
+        self.assertTrue(k.acik_mi(131.0))
+        self.assertFalse(k.acik_mi(132.0))
+
+    def test_birak_pasifken_bir_sey_yapmaz(self):
+        k = C.Kapi()
+        k.birak(10.0)
+        self.assertEqual(k.durum, C.PASIF)
+
+
 class MainBaglantiTesti(unittest.TestCase):
     def test_main_dosyasi_dinlemeyi_tek_ornekten_sonra_kurar(self):
         s = (ROOT / "jarvis" / "__main__.py").read_text("utf-8")
