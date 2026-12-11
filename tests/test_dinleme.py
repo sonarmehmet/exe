@@ -379,6 +379,139 @@ class KisayolTesti(unittest.TestCase):
         self.assertEqual(k.durum, C.PASIF)
 
 
+class BeyinBaglantiTesti(unittest.TestCase):
+    def setUp(self):
+        self.mod, _ = _eklenti("obsidian_beyin")
+        self.t = tempfile.TemporaryDirectory()
+        self.tp = Path(self.t.name)
+        self.mod.BEYIN = self.tp / "beyin"
+        self.mod.DINLEME = self.tp / "dinleme"
+        self.mod.AYAR = self.tp / "dinleme" / "ayar.json"
+        self.mod.DURUM = self.tp / "dinleme" / "durum.json"
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def test_otomatik_baglanti_ve_gun_notu(self):
+        self.mod.run({"islem": "ogren", "baslik": "Sonar Fiyat", "icerik": "Teklif uygulaması."})
+        gun = datetime.now().strftime("%Y-%m-%d")
+        (self.tp / "dinleme" / "notlar").mkdir(parents=True)
+        (self.tp / "dinleme" / "notlar" / f"{gun}.md").write_text("x", "utf-8")
+        self.mod.run({"islem": "ogren", "baslik": "Karar", "icerik": "Bugün sonar fiyat için sade kapsam seçildi."})
+        m = (self.tp / "beyin" / "Karar.md").read_text("utf-8")
+        self.assertIn("[[Sonar Fiyat]]", m)
+        self.assertIn(f"[[{gun}]]", m)
+
+    def test_ilgisiz_nota_baglanmaz(self):
+        self.mod.run({"islem": "ogren", "baslik": "Sonar Fiyat", "icerik": "x yazı"})
+        self.mod.run({"islem": "ogren", "baslik": "Başka", "icerik": "tamamen alakasız bir metin"})
+        self.assertNotIn("[[Sonar Fiyat]]", (self.tp / "beyin" / "Başka.md").read_text("utf-8"))
+
+    def test_ac_kasa_yoksa_reddeder_ve_uri_olusur(self):
+        self.assertTrue(self.mod.run({"islem": "ac"}).startswith("Yapılamadı"))
+        kasa = self.tp / "Ikinci Beyin"
+        (kasa / ".obsidian").mkdir(parents=True)
+        self.mod.run({"islem": "bagla", "klasor": str(kasa)})
+        with mock.patch.object(self.mod.sys, "platform", "win32"), mock.patch.object(self.mod.os, "startfile", create=True) as st:
+            r = self.mod.run({"islem": "ac", "baslik": "Karar"})
+        uri = st.call_args[0][0]
+        self.assertTrue(uri.startswith("obsidian://open?vault=Ikinci%20Beyin"))
+        self.assertIn("file=JARVIS%2FBeyin%2FKarar", uri)
+        self.assertTrue(r.startswith("Doğrulanamadı"))  # pencerenin geldiğini göremeyiz: başarı demez
+
+
+class OzGelisimTesti(unittest.TestCase):
+    def setUp(self):
+        self.mod, self.yol = _eklenti("oz_gelisim")
+        self.t = tempfile.TemporaryDirectory()
+        tp = self.tp = Path(self.t.name)
+        self.mod.BEYIN = tp / "beyin"
+        self.mod.KUYRUK = tp / "beyin" / "gelisim.json"
+        self.mod.AYAR = tp / "dinleme" / "ayar.json"
+        self.mod.GUNLUK = tp / "jarvis.log"
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def test_bicim(self):
+        kod = self.yol.read_text("utf-8")
+        spec, hata = selfdev.extract_plugin_spec(kod)
+        self.assertFalse(hata)
+        self.assertEqual(spec["name"], "oz_gelisim")
+        self.assertEqual(selfdev.scan_code(kod)[0], [])
+        self.assertNotIn("\r", kod)
+        for islem in self.mod.PLUGIN["parameters"]["properties"]["islem"]["enum"]:
+            self.assertIsInstance(self.mod.run({"islem": islem}), str)
+        self.assertIsInstance(self.mod.run(None), str)
+
+    def _gunluk(self, satirlar):
+        z = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self.mod.GUNLUK.write_text("".join(f"{z} {s}\n" for s in satirlar), "utf-8")
+
+    def test_incele_tekrar_eden_hatayi_kuyruga_alir(self):
+        self._gunluk([f"eklenti yüklenemedi (x{i}.py): ImportError('bad')" for i in range(4)] + ["tek seferlik hata 5"])
+        r = self.mod.run({"islem": "incele"})
+        self.assertIn("1 yeni madde", r)
+        k = self.mod.run({"islem": "kuyruk"})
+        self.assertIn("Tekrar eden hata", k)
+        self.assertIn("1 madde", k)
+        self.assertIn("1 yeni" if False else "0 yeni", self.mod.run({"islem": "incele"}))  # ikinci tarama çoğaltmaz
+
+    def test_gizli_anahtar_maskelenir(self):
+        gizli = "AIza" + "a" * 30
+        self._gunluk([f"hata anahtar {gizli} reddedildi"] * 3)
+        self.mod.run({"islem": "incele"})
+        icerik = (self.tp / "beyin" / "gelisim.json").read_text("utf-8") + (self.tp / "beyin" / "Gelişim Kuyruğu.md").read_text("utf-8")
+        self.assertNotIn(gizli, icerik)
+        self.assertIn("<gizli>", icerik)
+
+    def test_fikir_sonuc_dongusu_ve_obsidian(self):
+        kasa = self.tp / "kasa"
+        kasa.mkdir()
+        (self.tp / "dinleme").mkdir()
+        (self.tp / "dinleme" / "ayar.json").write_text(json.dumps({"obsidian_klasor": str(kasa)}), "utf-8")
+        self.assertTrue(self.mod.run({"islem": "fikir", "baslik": "Hava komutu hızlansın", "neden": "yavaş", "oncelik": 1}).startswith("Tamamlandı"))
+        self.assertIn("Zaten kuyrukta", self.mod.run({"islem": "fikir", "baslik": "hava komutu hızlansın"}))
+        md = (kasa / "JARVIS" / "Beyin" / "Gelişim Kuyruğu.md").read_text("utf-8")
+        self.assertIn("- [ ] #1 Hava komutu hızlansın", md)
+        self.assertTrue(self.mod.run({"islem": "sonuc", "id": 1, "durum": "uygulandi", "not": "çalıştı", "degisiklik_no": "#12"}).startswith("Tamamlandı"))
+        md = (kasa / "JARVIS" / "Beyin" / "Gelişim Kuyruğu.md").read_text("utf-8")
+        self.assertIn("- [x] #1", md)
+        self.assertIn("değişiklik #12", md)
+        self.assertIn("Kuyrukta bu durumda madde yok", self.mod.run({"islem": "kuyruk"}))
+
+    def test_sonuc_hatalari(self):
+        self.assertTrue(self.mod.run({"islem": "sonuc", "id": 9, "durum": "uygulandi"}).startswith("Yapılamadı"))
+        self.mod.run({"islem": "fikir", "baslik": "x yok"})
+        self.assertTrue(self.mod.run({"islem": "sonuc", "id": 1, "durum": "bitti"}).startswith("Yapılamadı"))
+        self.assertTrue(self.mod.run({"islem": "sonuc", "durum": "uygulandi"}).startswith("Yapılamadı"))
+
+    def test_uygulanan_duzeltme_sonrasi_hata_surerse_yeniden_acilir(self):
+        self._gunluk(["hata bağlantı koptu 1"] * 3)
+        self.mod.run({"islem": "incele"})
+        self.mod.run({"islem": "sonuc", "id": 1, "durum": "uygulandi", "not": "yamandı"})
+        self._gunluk(["hata bağlantı koptu 1"] * 4)
+        self.mod.run({"islem": "incele"})
+        self.assertIn("#1", self.mod.run({"islem": "kuyruk"}))
+
+    def test_ders_not_olusur_ve_ozette_gorunur(self):
+        self.assertTrue(self.mod.run({"islem": "ders", "baslik": "Saat dilimi", "icerik": "Kullanıcı İstanbul saatini istiyor."}).startswith("Tamamlandı"))
+        n = (self.tp / "beyin" / "Ders - Saat dilimi.md").read_text("utf-8")
+        self.assertIn("[[Gelişim Kuyruğu]]", n)
+        self.assertIn("Ders - Saat dilimi", self.mod.run({"islem": "ozet"}))
+        self.assertIn("güncellendi" if False else "Tamamlandı", self.mod.run({"islem": "ders", "baslik": "Saat dilimi", "icerik": "ikinci"}))
+        self.assertIn("ikinci", (self.tp / "beyin" / "Ders - Saat dilimi.md").read_text("utf-8"))
+        self.assertTrue(self.mod.run({"islem": "ders", "baslik": "x"}).startswith("Yapılamadı"))
+
+    def test_bos_defter_ozeti(self):
+        self.assertIn("boş", self.mod.run({"islem": "ozet"}))
+
+    def test_bozuk_kuyruk_dosyasi_cokertmez(self):
+        (self.tp / "beyin").mkdir()
+        (self.tp / "beyin" / "gelisim.json").write_text("{bozuk", "utf-8")
+        self.assertTrue(self.mod.run({"islem": "fikir", "baslik": "yeni"}).startswith("Tamamlandı"))
+
+
 class MainBaglantiTesti(unittest.TestCase):
     def test_main_dosyasi_dinlemeyi_tek_ornekten_sonra_kurar(self):
         s = (ROOT / "jarvis" / "__main__.py").read_text("utf-8")

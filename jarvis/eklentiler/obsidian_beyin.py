@@ -23,10 +23,10 @@ PLUGIN = {
     "name": "obsidian_beyin",
     "description": (
         "JARVIS'in uzun süreli beyni: yerel Markdown notları, istenirse Obsidian kasasına da yazılır. "
-        "islem=ogren: yeni öğrenilen bir bilgiyi, kullanıcının öğrettiği şeyi, bir kararı ya da kendi yaptığın bir kod değişikliğinin özetini not olarak kaydet (baslik, icerik, etiketler, baglantilar). Aynı başlık varsa üstüne yazmaz, tarihli bölüm ekler. "
+        "islem=ogren: yeni öğrenilen bir bilgiyi, kullanıcının öğrettiği şeyi, bir kararı ya da kendi yaptığın bir kod değişikliğinin özetini not olarak kaydet (baslik, icerik, etiketler, baglantilar). Aynı başlık varsa üstüne yazmaz, tarihli bölüm ekler. Metinde adı geçen eski notlara ve o günün dinleme notuna [[bağlantı]] kendiliğinden eklenir; baglantilar ile ek bağlantı verebilirsin. "
         "islem=ara: sorgu için beyin notlarında VE arkada dinlenip yazıya dökülmüş konuşmalarda ara; bulduğun metne dayanarak cevap ver, bulamazsan bulamadığını söyle, uydurma. "
         "islem=oku: bir notu başlığıyla tam oku. islem=liste: son notlar. islem=bugun: bugünün dinleme kayıtları (gun='2026-12-11' ya da 'dun' verilebilir). "
-        "islem=durum: dinleme ve Obsidian durumu. islem=bagla: Obsidian kasasını bul ve bağla (klasor verilmezse bulunan kasaları sayar; birden çoksa hangisi olduğunu kullanıcıya sor). islem=baglantiyi_kes: Obsidian'a yazmayı bırak. "
+        "islem=durum: dinleme ve Obsidian durumu. islem=bagla: Obsidian kasasını bul ve bağla (klasor verilmezse bulunan kasaları sayar; birden çoksa hangisi olduğunu kullanıcıya sor). islem=ac: bağlı Obsidian kasasını (baslik verilirse o notta) aç. islem=baglantiyi_kes: Obsidian'a yazmayı bırak. "
         "islem=duraklat / devam: dinlemeyi yazıya dökmeyi durdur ya da sürdür. islem=gun_sil: bir günün dinleme kayıtlarını ve notunu sil (kullanıcı onay penceresiyle onaylar). "
         "Ne zaman ogren kullan: kullanıcı 'şunu öğren', 'bunu aklında tut', 'bunu not et' derse; yeni bir yetenek ekledikten ya da kaynak kodu değiştirdikten sonra ne yaptığını ve nedenini özetlemek için; önemli bir karar ya da tercih öğrendiğinde. "
         "Kişisel ve gizli bilgileri (parola, kart numarası) not etme. Bu araç yeni yetenek eklemez; yetenek için add_ability, kod için modify_source kullan."
@@ -34,7 +34,7 @@ PLUGIN = {
     "parameters": {
         "type": "object",
         "properties": {
-            "islem": {"type": "string", "enum": ["ogren", "ara", "oku", "liste", "bugun", "durum", "bagla", "baglantiyi_kes", "duraklat", "devam", "gun_sil"], "description": "Yapılacak işlem."},
+            "islem": {"type": "string", "enum": ["ogren", "ara", "oku", "liste", "bugun", "durum", "bagla", "ac", "baglantiyi_kes", "duraklat", "devam", "gun_sil"], "description": "Yapılacak işlem."},
             "baslik": {"type": "string", "description": "Not başlığı (ogren, oku)."},
             "icerik": {"type": "string", "description": "Not metni (ogren). Kısa ve açık yaz; ne öğrenildi, neden önemli."},
             "etiketler": {"type": "string", "description": "Virgülle ayrılmış etiketler (ogren), örn. 'kod, tercih'."},
@@ -170,6 +170,26 @@ def _dizin_yaz(kasa: Path | None) -> None:
         _atomik(kasa / "JARVIS" / "Beyin" / "_Dizin.md", metin)
 
 
+def _otomatik_baglantilar(baslik: str, icerik: str, var: list[str], simdi: datetime) -> list[str]:
+    """Metinde adı geçen mevcut notlara ve (varsa) o günün dinleme notuna bağlantı ekler; Obsidian grafiği kendiliğinden örülür."""
+    out = list(var)
+    metin = f" {fold(baslik + ' ' + icerik)} "
+    for x in BEYIN.glob("*.md"):
+        ad = x.stem
+        if x.name.startswith("_") or ad == baslik or ad in out or len(ad) < 4:
+            continue
+        f = fold(ad)
+        if f and f" {f} " in metin:
+            out.append(ad)
+        if len(out) >= 12:
+            break
+    gun = simdi.strftime("%Y-%m-%d")
+    kasa = _kasa()
+    if gun not in out and ((DINLEME / "notlar" / f"{gun}.md").exists() or (kasa is not None and (kasa / "JARVIS" / f"{gun}.md").exists())):
+        out.append(gun)
+    return out
+
+
 def ogren(p: dict) -> str:
     baslik = dosya_adi(str(p.get("baslik") or ""))
     icerik = str(p.get("icerik") or "").strip()
@@ -182,6 +202,7 @@ def ogren(p: dict) -> str:
     bag = [dosya_adi(b) for b in re.split(r"[,;]", str(p.get("baglantilar") or "")) if dosya_adi(b)][:10]
     yol = _not_yolu(baslik)
     BEYIN.mkdir(parents=True, exist_ok=True)
+    bag = _otomatik_baglantilar(baslik, icerik, bag, simdi)
     if yol.exists():
         eski = yol.read_text("utf-8")
         ek = f"\n## {simdi.strftime('%Y-%m-%d %H:%M')}\n\n{icerik}\n"
@@ -348,6 +369,26 @@ def bagla(p: dict) -> str:
     return "Birden çok kasa var; hangisi? " + "; ".join(k["yol"] for k in ks[:6]) + ". Yolu söyleyince bağlarım."
 
 
+def ac(p: dict) -> str:
+    """Obsidian'ı bağlı kasada açar (isteğe bağlı: belirli bir notta). Yalnızca obsidian:// adresi açılır."""
+    from urllib.parse import quote
+
+    kasa = _kasa()
+    if kasa is None:
+        return "Yapılamadı: Obsidian kasası bağlı değil; önce islem=bagla."
+    ad = dosya_adi(str(p.get("baslik") or ""))
+    uri = "obsidian://open?vault=" + quote(kasa.name, safe="")
+    if ad:
+        uri += "&file=" + quote("JARVIS/Beyin/" + ad, safe="")
+    if sys.platform != "win32":
+        return "Doğrulanamadı: Obsidian'ı yalnızca Windows'ta açabiliyorum. Adres: " + uri
+    try:
+        os.startfile(uri)  # type: ignore[attr-defined]
+    except OSError as exc:
+        return f"Yapılamadı: Obsidian açılamadı ({type(exc).__name__}); kurulu ve kasa adı '{kasa.name}' mi?"
+    return f"Doğrulanamadı: Obsidian açma isteği gönderildi (kasa '{kasa.name}'); pencerenin gelip gelmediğini ben göremem."
+
+
 def baglantiyi_kes(p: dict) -> str:
     _ayar_yaz({"obsidian_klasor": ""})
     return "Tamamlandı: Obsidian'a yazma durduruldu. Yerel notlar duruyor."
@@ -384,7 +425,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
         islem = str(p.get("islem") or "").strip().lower()
         tablo = {
             "ogren": ogren, "ara": ara, "oku": oku, "liste": liste, "bugun": bugun, "durum": durum,
-            "bagla": bagla, "baglantiyi_kes": baglantiyi_kes, "gun_sil": gun_sil,
+            "bagla": bagla, "ac": ac, "baglantiyi_kes": baglantiyi_kes, "gun_sil": gun_sil,
         }
         if islem in tablo:
             return tablo[islem](p)
