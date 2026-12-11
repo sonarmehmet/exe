@@ -15,7 +15,7 @@ ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hes
          "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme",
          "sonlu_eleman_on_analiz", "cnc_gcode_uretici", "talasli_imalat_zaman_maliyet", "uretim_planlama", "kalite_kontrol_spc",
          "malzeme_secimi", "motor_vfd_secimi", "plc_ladder_kod", "arduino_esp32_proje", "sensor_secimi_kalibrasyon",
-         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma", "birim_fiyat_analizi", "hakedis_hazirlama", "is_programi_gantt", "yedekleme_senkron", "arsiv_islemleri"]
+         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma", "birim_fiyat_analizi", "hakedis_hazirlama", "is_programi_gantt", "yedekleme_senkron", "arsiv_islemleri", "pdf_islemleri", "ocr_metin_cikarma", "gorsel_duzenleme", "ses_video_donusturme", "hatirlatici_ajanda"]
 _CACHE = {}
 
 
@@ -1758,6 +1758,231 @@ class ArsivTesti(unittest.TestCase):
         self.assertIn("uzantısı", cagir("arsiv_islemleri", islem="listele", arsiv=str(self.d / "x.rar")))
         (self.d / "bozuk.zip").write_text("x")
         self.assertIn("bozuk", cagir("arsiv_islemleri", islem="listele", arsiv=str(self.d / "bozuk.zip")))
+
+
+def _var_mi(ad):
+    import importlib.util as iu
+
+    return iu.find_spec(ad) is not None
+
+
+def _coksayfali_pdf(yol, metinler):
+    import zlib
+
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", None, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for t in metinler:
+        st = zlib.compress(("BT /F1 24 Tf 50 700 Td (%s) Tj ET" % t).encode())
+        pn = len(objs) + 1
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> >> >>" % (pn + 1))
+        objs.append(b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(st) + st + b"\nendstream")
+        kids.append(pn)
+    objs[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % k for k in kids), len(kids))
+    out = b"%PDF-1.4\n"
+    offs = []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for o in offs:
+        out += b"%010d 00000 n \n" % o
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+    Path(yol).write_bytes(out)
+
+
+class PdfIslemleriTesti(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._td = tempfile.TemporaryDirectory()
+        self.d = self._td.name
+        _coksayfali_pdf(self.d + "/a.pdf", ["A1", "A2", "A3", "A4", "A5"])
+        _coksayfali_pdf(self.d + "/b.pdf", ["B1", "B2"])
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def _yontemler(self):
+        import shutil
+
+        y = [a for a in ("pypdf", "pypdfium2") if _var_mi(a)]
+        if shutil.which("qpdf"):
+            y.append("qpdf")
+        return y
+
+    def test_islemler(self):
+        yy = self._yontemler()
+        if not yy:
+            self.skipTest("pypdf, pypdfium2 ya da qpdf yok")
+        import shutil
+
+        for y in yy:
+            with self.subTest(y):
+                d = Path(self.d) / y
+                d.mkdir()
+                shutil.copy(self.d + "/a.pdf", d / "a.pdf")
+                shutil.copy(self.d + "/b.pdf", d / "b.pdf")
+                self.assertIn("5 sayfa", cagir("pdf_islemleri", islem="bilgi", dosya=str(d / "a.pdf"), yontem=y))
+                self.assertIn("7 sayfa", cagir("pdf_islemleri", islem="birlestir", dosyalar=[str(d / "a.pdf"), str(d / "b.pdf")], yontem=y))
+                self.assertIn("3 sayfa ayrıldı", cagir("pdf_islemleri", islem="bol", dosya=str(d / "a.pdf"), sayfalar="2-3,5", yontem=y))
+                self.assertIn("3 sayfa", cagir("pdf_islemleri", islem="bilgi", dosya=str(d / "a_secim.pdf"), yontem=y))
+                self.assertIn("2 ayrı dosyaya", cagir("pdf_islemleri", islem="bol", dosya=str(d / "b.pdf"), her_sayfa=True, yontem=y))
+                self.assertIn("5 sayfa", cagir("pdf_islemleri", islem="dondur", dosya=str(d / "a.pdf"), derece=90, yontem=y))
+                self.assertIn("4 sayfa 270 derece", cagir("pdf_islemleri", islem="dondur", dosya=str(d / "a.pdf"), derece=-90, sayfalar="1,3-", cikti=str(d / "d2.pdf"), yontem=y))
+                self.assertIn("üzerine yazmadım", cagir("pdf_islemleri", islem="bol", dosya=str(d / "a.pdf"), sayfalar="2-3,5", yontem=y))
+                self.assertIn("geçersiz", cagir("pdf_islemleri", islem="bol", dosya=str(d / "a.pdf"), sayfalar="2-9", yontem=y))
+        if _var_mi("pypdf"):
+            import pypdf
+
+            r = pypdf.PdfReader(str(Path(self.d) / yy[0] / "d2.pdf"))
+            self.assertEqual([p.get("/Rotate") for p in r.pages], [270, None, 270, 270, 270])
+
+    def test_hatalar(self):
+        self.assertIn("bulunamadı", cagir("pdf_islemleri", islem="bilgi", dosya=self.d + "/yok.pdf"))
+        self.assertIn("90, 180", cagir("pdf_islemleri", islem="dondur", dosya=self.d + "/a.pdf", derece=45))
+        self.assertIn("en az iki", cagir("pdf_islemleri", islem="birlestir", dosyalar=["a"]))
+
+
+class OcrTesti(unittest.TestCase):
+    def test_gorsel_ve_pdf(self):
+        import shutil
+        import tempfile
+
+        if not shutil.which("tesseract") or not _var_mi("PIL"):
+            self.skipTest("tesseract ya da Pillow yok")
+        from PIL import Image, ImageDraw, ImageFont
+
+        font = None
+        for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", r"C:\Windows\Fonts\arial.ttf"):
+            try:
+                font = ImageFont.truetype(f, 40)
+                break
+            except Exception:
+                continue
+        if font is None:
+            self.skipTest("yazı tipi yok")
+        with tempfile.TemporaryDirectory() as d:
+            im = Image.new("RGB", (1000, 300), "white")
+            dr = ImageDraw.Draw(im)
+            dr.text((30, 30), "Siparis No: 4521", font=font, fill="black")
+            dr.text((30, 110), "Toplam tutar 1250 TL", font=font, fill="black")
+            im.save(d + "/a.png")
+            im.save(d + "/a.pdf")
+            Image.new("RGB", (300, 100), "white").save(d + "/bos.png")
+            o = cagir("ocr_metin_cikarma", islem="metin", dosya=d + "/a.png", dil="eng")
+            self.assertIn("Siparis No: 4521", o)
+            self.assertIn("1250", o)
+            self.assertIn("ortalama güven", o)
+            if _var_mi("pypdfium2") or shutil.which("pdftoppm"):
+                self.assertIn("--- Sayfa 1 ---", cagir("ocr_metin_cikarma", islem="metin", dosya=d + "/a.pdf", dil="eng"))
+            self.assertIn("okunabilir metin bulunamadı", cagir("ocr_metin_cikarma", islem="metin", dosya=d + "/bos.png", dil="eng"))
+            self.assertIn("psm", cagir("ocr_metin_cikarma", islem="metin", dosya=d + "/a.png", psm=99))
+            self.assertIn("bulunamadı", cagir("ocr_metin_cikarma", islem="metin", dosya=d + "/yok.png"))
+
+
+class GorselDuzenlemeTesti(unittest.TestCase):
+    def test_islemler(self):
+        import tempfile
+
+        if not _var_mi("PIL"):
+            self.skipTest("Pillow yok")
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as d:
+            Image.new("RGBA", (800, 600), (200, 30, 30, 255)).save(d + "/a.png")
+            Image.new("RGB", (800, 600), (200, 30, 30)).save(d + "/b.jpg")
+            self.assertIn("800 x 600 piksel", cagir("gorsel_duzenleme", islem="bilgi", dosya=d + "/a.png"))
+            cagir("gorsel_duzenleme", islem="boyutlandir", dosya=d + "/a.png", genislik=400)
+            self.assertEqual(Image.open(d + "/a_400x300.png").size, (400, 300))
+            cagir("gorsel_duzenleme", islem="boyutlandir", dosya=d + "/a.png", genislik=400, yukseklik=400, sigdir=False, cikti=d + "/ns.png")
+            self.assertEqual(Image.open(d + "/ns.png").size, (400, 400))
+            cagir("gorsel_duzenleme", islem="cevir", dosya=d + "/a.png", bicim="jpg")
+            self.assertEqual(Image.open(d + "/a_cevrilmis.jpg").mode, "RGB")
+            cagir("gorsel_duzenleme", islem="kirp", dosya=d + "/b.jpg", genislik=300, yukseklik=200)
+            self.assertEqual(Image.open(d + "/b_kirpik.jpg").size, (300, 200))
+            cagir("gorsel_duzenleme", islem="dondur", dosya=d + "/b.jpg", derece=90)
+            self.assertEqual(Image.open(d + "/b_dondurulmus.jpg").size, (600, 800))
+            self.assertIn("filigranı eklendi", cagir("gorsel_duzenleme", islem="filigran", dosya=d + "/b.jpg", metin="Kopya"))
+            self.assertNotEqual(Image.open(d + "/b_filigranli.jpg").getpixel((700, 570)), Image.open(d + "/b.jpg").getpixel((700, 570)))
+            self.assertIn("üzerine yazmadım", cagir("gorsel_duzenleme", islem="boyutlandir", dosya=d + "/a.png", genislik=400))
+            self.assertIn("büyük", cagir("gorsel_duzenleme", islem="kirp", dosya=d + "/b.jpg", genislik=3000, yukseklik=20))
+            Path(d + "/bad.png").write_text("x")
+            self.assertIn("açılamadı", cagir("gorsel_duzenleme", islem="bilgi", dosya=d + "/bad.png"))
+
+
+class SesVideoTesti(unittest.TestCase):
+    def test_islemler(self):
+        import shutil
+        import subprocess
+        import tempfile
+
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            self.skipTest("ffmpeg yok")
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=4:size=320x240:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
+                                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", d + "/v.mp4"], capture_output=True)
+            if r.returncode != 0:
+                self.skipTest("test videosu üretilemedi")
+            o = cagir("ses_video_donusturme", islem="bilgi", dosya=d + "/v.mp4")
+            self.assertIn("320 x 240", o)
+            self.assertIn("kare/sn", o)
+            self.assertIn("mp3 olarak çıkarıldı", cagir("ses_video_donusturme", islem="ses_cikar", dosya=d + "/v.mp4"))
+            self.assertTrue(Path(d + "/v_ses.mp3").is_file())
+            self.assertIn("kare hassasiyetli", cagir("ses_video_donusturme", islem="kirp", dosya=d + "/v.mp4", baslangic="1", bitis="3", hizli=False, cikti=d + "/k.mp4"))
+            self.assertIn("v_ses_cevrilmis.wav", cagir("ses_video_donusturme", islem="donustur", dosya=d + "/v_ses.mp3", bicim="wav"))
+            self.assertIn("video akışı yok", cagir("ses_video_donusturme", islem="donustur", dosya=d + "/v_ses.mp3", bicim="mp4"))
+            self.assertIn("320 x 240", cagir("ses_video_donusturme", islem="bilgi", dosya=d + "/v.mp4"))
+            self.assertIn("180 piksel", cagir("ses_video_donusturme", islem="kucult", dosya=d + "/v.mp4", en_fazla_yukseklik=180))
+            self.assertIn("üzerine yazmadım", cagir("ses_video_donusturme", islem="ses_cikar", dosya=d + "/v.mp4"))
+            self.assertIn("sonra", cagir("ses_video_donusturme", islem="kirp", dosya=d + "/v.mp4", baslangic=10, sure=1))
+            self.assertIn("18 ile 35", cagir("ses_video_donusturme", islem="kucult", dosya=d + "/v.mp4", kalite=5))
+
+
+class AjandaTesti(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._td = tempfile.TemporaryDirectory()
+        self.m = yukle("hatirlatici_ajanda")
+        self._eski = self.m._veri_dizini
+        self.m._veri_dizini = lambda: Path(self._td.name)
+
+    def tearDown(self):
+        self.m._veri_dizini = self._eski
+        self._td.cleanup()
+
+    def c(self, **kw):
+        return cagir("hatirlatici_ajanda", bugun="2026-12-11", **kw)
+
+    def test_akis(self):
+        self.assertIn("2 gün gecikmiş", self.c(islem="ekle", baslik="Fatura öde", oncelik="yuksek", etiket="fatura", tarih="2026-12-09"))
+        self.assertIn("12.12.2026 Cumartesi 14:30", self.c(islem="ekle", baslik="Diş randevusu", tur="etkinlik", tarih="yarın", saat="14:30"))
+        self.assertIn("14.12.2026 Pazartesi", self.c(islem="ekle", baslik="Sunum", tarih="pazartesi"))
+        self.c(islem="ekle", baslik="Kitap oku")
+        self.assertIn("4 kayıt", self.c(islem="listele"))
+        o = self.c(islem="listele", kapsam="gecikmis")
+        self.assertIn("1 kayıt", o)
+        self.assertIn("Fatura öde", o)
+        self.assertIn("Kitap oku", self.c(islem="listele", kapsam="tarihsiz"))
+        self.assertIn("Diş randevusu", self.c(islem="listele", ara="dis"))
+        a = self.c(islem="ajanda", tarih="yarın")
+        self.assertIn("Saatli: 14:30", a)
+        self.assertIn("Gecikmiş 1 açık görev", self.c(islem="ajanda"))
+        self.assertIn("Tamamlandı: 1.", self.c(islem="tamamla", id=1))
+        self.assertIn("3 kayıt", self.c(islem="listele"))
+        self.assertIn("Fatura", self.c(islem="listele", durum="tamam"))
+        self.assertIn("onay true", self.c(islem="temizle_tamamlanan"))
+        self.assertIn("1 tamamlanmış kayıt silindi", self.c(islem="temizle_tamamlanan", onay=True))
+        self.assertIn("Silindi: 4", self.c(islem="sil", id=4))
+        self.assertIn("13.12.2026", self.c(islem="guncelle", id=2, tarih="+2"))
+
+    def test_hatalar(self):
+        self.assertIn("anlaşılamadı", self.c(islem="ekle", baslik="x", tarih="bir ara"))
+        self.assertIn("Saat SS:DD", self.c(islem="ekle", baslik="x", saat="25:00"))
+        self.assertIn("tarih gerekli", self.c(islem="ekle", baslik="x", tur="etkinlik"))
+        self.assertIn("bulunamadı", self.c(islem="tamamla", id=99))
+        self.assertIn("baslik", self.c(islem="ekle"))
 
 
 class YukleyiciTesti(unittest.TestCase):
