@@ -224,11 +224,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S088 | web_sitesi_olusturma | Çok sayfalı statik site, form, stil, yerel önizleme | BİTTİ |
 | S089 | c_cpp_derleme | Derleme, hata okuma, Makefile/CMake taslağı | BİTTİ |
 | S090 | excel_vba_makro | VBA makro yazma, formül önerisi, otomasyon betiği | BİTTİ |
-| S091 | veri_analizi_pandas | CSV/Excel özet, temizleme, gruplama, korelasyon | BOŞ |
-| S092 | grafik_gorsellestirme | Çizgi/çubuk/dağılım grafiği üretip PNG kaydetme | BOŞ |
-| S093 | istatistik_hesaplari | Ortalama, sapma, güven aralığı, regresyon, hipotez testi | BOŞ |
-| S094 | matematik_cozucu | Denklem, türev, integral, matris, adım adım çözüm | BOŞ |
-| S095 | fizik_formul_kutuphanesi | Mekanik, ısı, elektrik formülleri ve sabitler | BOŞ |
+| S091 | veri_analizi_pandas | CSV/Excel özet, temizleme, gruplama, korelasyon | ALINDI (Claude-3) |
+| S092 | grafik_gorsellestirme | Çizgi/çubuk/dağılım grafiği üretip PNG kaydetme | ALINDI (Claude-3) |
+| S093 | istatistik_hesaplari | Ortalama, sapma, güven aralığı, regresyon, hipotez testi | ALINDI (Claude-3) |
+| S094 | matematik_cozucu | Denklem, türev, integral, matris, adım adım çözüm | ALINDI (Claude-3) |
+| S095 | fizik_formul_kutuphanesi | Mekanik, ısı, elektrik formülleri ve sabitler | ALINDI (Claude-3) |
 
 ### G) İş, günlük yaşam, bilgi
 
