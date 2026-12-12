@@ -28,6 +28,7 @@ PLUGIN = {
         "AutoCAD çiziminden mekanik tesisat ve elektrik metrajı çıkarır (çizime yazmaz, yalnız okur). Kaynak: açık AutoCAD (kaynak=autocad) ya da ASCII DXF dosyası (dosya_yolu). "
         "islem=metraj: katman/blok adlarına göre sınıflar; boruyu çapa (DN32, Ø20, 1/2\"), kabloyu kesite (3x2,5), tavayı genişliğe göre ayırır; boruda tahmini dirsek sayar; blokları (vana, armatür, priz, pano...) adet sayar; "
         "sonucu özetler ve CSV dosyası olarak kaydeder (Excel'de açılır). disiplin=mekanik, elektrik ya da hepsi. fire_yuzde verilirse uzunluklara fire eklenir. "
+        "islem=malzeme_listesi: MEKANİK ODA için malzeme listesi (Excel .xlsx). Boru çapını katman adından, çizimdeki çap yazılarından (DN25, Ø20, 3/4\") ve aynı hat boyunca komşu parçalardan okur; her sistem ve çap için kaç metre boru olduğunu, tahmini fittings'i (dirsek 90/45, te, redüksiyon, çapraz) ve blokları (vana, pompa...) çıkarır. Blok adına güvenmez: boru üzerindeki blok o borunun çapını alır, sınıflanamayan bloklar 'Bloklar (kontrol)' sayfasında gösterilir. Kullanıcı AutoCAD'de mekanik odayı seçip istemelidir (yoksa tüm çizim); DXF için pencere verilebilir. "
         "islem=katmanlar: katmanları, eleman sayılarını ve hangi kalemde sayıldıklarını gösterir (sınıflanamayanları da; metrajdan önce bununla kontrol et). "
         "islem=kurallar: geçerli sınıflama kuralları. islem=kural_ekle: kullanıcının katman adına göre yeni kural (anahtar, disiplin, kalem, olcu=uzunluk/adet, cap=boru/kablo/tava/kanal). islem=kural_sifirla: kullanıcı kurallarını sil (onay penceresiyle). "
         "Uzunluk birimi çizimden okunur (INSUNITS); bilinmiyorsa birim_carpan ver (mm için 0,001, cm için 0,01). Çap ya da kesit katman/blok adında yazmıyorsa 'çap belirtilmemiş' satırında toplanır. "
@@ -37,7 +38,7 @@ PLUGIN = {
     "parameters": {
         "type": "object",
         "properties": {
-            "islem": {"type": "string", "enum": ["metraj", "katmanlar", "kurallar", "kural_ekle", "kural_sifirla"], "description": "Yapılacak iş."},
+            "islem": {"type": "string", "enum": ["metraj", "malzeme_listesi", "katmanlar", "kurallar", "kural_ekle", "kural_sifirla"], "description": "Yapılacak iş."},
             "kaynak": {"type": "string", "enum": ["autocad", "dxf"], "description": "Veri kaynağı. dosya_yolu verilmişse dxf, yoksa autocad."},
             "dosya_yolu": {"type": "string", "description": "ASCII .dxf dosyasının yolu."},
             "disiplin": {"type": "string", "enum": ["mekanik", "elektrik", "hepsi"], "description": "Hangi disiplin (metraj, kurallar). Varsayılan hepsi; kural_ekle'de zorunlu."},
@@ -48,6 +49,13 @@ PLUGIN = {
             "kalem": {"type": "string", "description": "kural_ekle: metrajda görünecek ad (örn. 'Doğalgaz borusu')."},
             "olcu": {"type": "string", "enum": ["uzunluk", "adet"], "description": "kural_ekle: uzunluk (çizgi/polyline) ya da adet (blok)."},
             "cap": {"type": "string", "enum": ["boru", "kablo", "tava", "kanal", "yok"], "description": "kural_ekle: çap/kesit türü. Varsayılan yok."},
+            "boru_katmanlari": {"type": "string", "description": "malzeme_listesi: boru sayılacak katmanlar, virgülle (katman adı tanınmıyorsa)."},
+            "sistem": {"type": "string", "description": "malzeme_listesi: boru_katmanlari için sistem adı (örn. 'Kazan dairesi borusu')."},
+            "metin_mesafe_m": {"type": "number", "description": "malzeme_listesi: çap yazısı boruya en çok kaç metre uzaklıktan eşleşsin. Varsayılan 1,5."},
+            "birlesme_toleransi_mm": {"type": "number", "description": "malzeme_listesi: uç uca değen parçalar kaç mm'ye kadar birleşik sayılsın. Varsayılan 20."},
+            "cubuk_boyu_m": {"type": "number", "description": "malzeme_listesi: boru çubuk boyu metre (varsayılan 6; 0 = çubuk hesabı yok)."},
+            "pencere": {"type": "string", "description": "malzeme_listesi: yalnız bu dikdörtgendeki elemanlar, 'x1,y1,x2,y2' (çizim birimi). AutoCAD'de önceden seçim yapılmışsa o seçim kullanılır."},
+            "secim_kullan": {"type": "boolean", "description": "malzeme_listesi (AutoCAD): kullanıcının AutoCAD'de seçtiği alanı kullan (varsayılan evet)."},
             "dirsek": {"type": "boolean", "description": "kural_ekle: polyline köşelerinden tahmini dirsek sayılsın mı (boru için)."},
         },
         "required": ["islem"],
@@ -176,8 +184,8 @@ def siniflandir(katman: str, blok: str, olcu: str, kurallar: list[dict]) -> dict
 _INC = {"1/4": 8, "3/8": 10, "1/2": 15, "3/4": 20, "1": 25, "1 1/4": 32, "1 1/2": 40, "2": 50, "2 1/2": 65, "3": 80, "4": 100, "5": 125, "6": 150}
 
 
-def cap_oku(metin: str, tur: str) -> str:
-    """Katman/blok adından çap, kesit ya da genişlik. Bulunamazsa ''."""
+def cap_oku(metin: str, tur: str, kesin: bool = False) -> str:
+    """Katman/blok/yazıdan çap, kesit ya da genişlik. Bulunamazsa ''. kesin=True: yalnız DN, Ø, inç ya da mm işaretli değerler (çizimdeki serbest yazılar için; '101' oda numarası çap sayılmaz)."""
     t = (metin or "").upper().replace(",", ".")
     if tur == "boru":
         m = re.search(r"DN\s*[-_]?\s*(\d{2,3})", t) or re.search(r"[ØΦ∅]\s*(\d{1,3})", t)
@@ -198,7 +206,7 @@ def cap_oku(metin: str, tur: str) -> str:
         m = re.search(r"(?<![\d.])(\d{2,3})\s*MM", t)
         if m:
             return f"{m.group(1)} mm"
-        n = re.findall(r"(?<![\dX.])(\d{2,3})(?![\dX.])", t)
+        n = [] if kesin else re.findall(r"(?<![\dX.])(\d{2,3})(?![\dX.])", t)
         if len(n) == 1:
             return f"{n[0]} mm"
         return ""
@@ -326,6 +334,17 @@ def _poli_uzunluk(pts: list, kapali: bool) -> float:
     return uz
 
 
+def yazi_temizle(t: str) -> str:
+    """AutoCAD yazı kodlarını sadeleştirir: %%c -> Ø, \\P -> boşluk, {\\f...;} biçim kodları atılır."""
+    t = str(t or "")
+    t = re.sub(r"%%[cC]|\\U\+(?:00D8|2205|00F8)", "Ø", t)
+    t = re.sub(r"%%[dD]", "°", t)
+    t = re.sub(r"\\[Pp]", " ", t)
+    t = re.sub(r"\\[A-Za-z][^;\\]*;", "", t)
+    t = t.replace("{", "").replace("}", "").replace("\\~", " ")
+    return re.sub(r"\s+", " ", t).strip()[:200]
+
+
 def dxf_oku(metin: str) -> dict:
     """{'kayitlar': [...], 'insunits': int|None}. Kayıt: {tur, katman, uzunluk, noktalar, blok, adet, nitelik}."""
     cift = _grup_cift(metin)
@@ -381,6 +400,9 @@ def dxf_oku(metin: str) -> dict:
                 out.append({"tur": "polyline", "katman": kat, "uzunluk": _poli_uzunluk(pts, kap), "noktalar": pts + ([pts[0]] if kap and pts else [])})
             i = j
             continue
+        elif t in ("TEXT", "MTEXT"):
+            ham = ("".join(v for k, v in r if k == 3) + _gs(r, 1)) if t == "MTEXT" else _gs(r, 1)
+            out.append({"tur": "yazi", "katman": kat, "metin": yazi_temizle(ham), "nokta": (_g(r, 10), _g(r, 20))})
         elif t == "INSERT":
             adet = max(1, int(_g(r, 70, 1))) * max(1, int(_g(r, 71, 1)))
             nit: list[str] = []
@@ -391,7 +413,7 @@ def dxf_oku(metin: str) -> dict:
                     j += 1
                 if j < len(kay) and kay[j][0][1] == "SEQEND":
                     j += 1
-            out.append({"tur": "blok", "katman": kat, "blok": _gs(r, 2, "?"), "adet": adet, "nitelik": " ".join(nit)})
+            out.append({"tur": "blok", "katman": kat, "blok": _gs(r, 2, "?"), "adet": adet, "nitelik": " ".join(nit), "nokta": (_g(r, 10), _g(r, 20))})
             i = j
             continue
         i += 1
@@ -421,7 +443,38 @@ def _oku(fn, vars=None):
         return vars
 
 
-def autocad_oku(sinir: int) -> dict:
+def _com_kayit(v) -> dict | None:
+    on = str(_oku(lambda: v.ObjectName, "") or "").lower()
+    kat = str(_oku(lambda: v.Layer, "0") or "0")
+    if "acdbline" in on:
+        uz = _oku(lambda: float(v.Length), 0.0)
+        a, b = _oku(lambda: tuple(v.StartPoint)), _oku(lambda: tuple(v.EndPoint))
+        return {"tur": "cizgi", "katman": kat, "uzunluk": uz, "noktalar": [a[:2], b[:2]] if a and b else []}
+    if "polyline" in on:
+        uz = _oku(lambda: float(v.Length), 0.0)
+        kor = _oku(lambda: list(v.Coordinates), []) or []
+        adim = 3 if ("3d" in on) else 2
+        nk = [(kor[j], kor[j + 1]) for j in range(0, len(kor) - adim + 1, adim)]
+        if _oku(lambda: bool(v.Closed), False) and nk:
+            nk.append(nk[0])
+        return {"tur": "polyline", "katman": kat, "uzunluk": uz, "noktalar": nk}
+    if "acdbarc" in on:
+        return {"tur": "yay", "katman": kat, "uzunluk": _oku(lambda: float(v.ArcLength), 0.0), "noktalar": []}
+    if "acdbtext" in on or "acdbmtext" in on:
+        ip = _oku(lambda: tuple(v.InsertionPoint))
+        return {"tur": "yazi", "katman": kat, "metin": yazi_temizle(_oku(lambda: str(v.TextString), "")), "nokta": tuple(ip[:2]) if ip else (0.0, 0.0)}
+    if "blockreference" in on:
+        ad = _oku(lambda: str(v.EffectiveName), None) or _oku(lambda: str(v.Name), "?")
+        nit = ""
+        if _oku(lambda: bool(v.HasAttributes), False):
+            at = _oku(lambda: list(v.GetAttributes()), []) or []
+            nit = " ".join(str(_oku(lambda a=a: a.TextString, "")) for a in at[:12])
+        ip = _oku(lambda: tuple(v.InsertionPoint))
+        return {"tur": "blok", "katman": kat, "blok": ad, "adet": 1, "nitelik": nit, "nokta": tuple(ip[:2]) if ip else (0.0, 0.0)}
+    return None
+
+
+def autocad_oku(sinir: int, secim: bool = False) -> dict:
     if sys.platform != "win32":
         raise _Hata("AutoCAD'e yalnızca Windows'ta bağlanılır; DXF dosyası ver.")
     try:
@@ -440,41 +493,26 @@ def autocad_oku(sinir: int) -> dict:
     doc = _oku(lambda: app.ActiveDocument)
     if doc is None:
         raise _Hata("AutoCAD açık ama açık çizim yok.")
-    ms = _com_dene(lambda: doc.ModelSpace)
-    toplam = _oku(lambda: int(ms.Count))
+    kume = _com_dene(lambda: doc.ModelSpace)
+    secildi = False
+    if secim:  # kullanıcı AutoCAD'de mekanik odayı seçtiyse yalnız onu oku (salt okuma)
+        ss = _oku(lambda: doc.PickfirstSelectionSet)
+        if ss is not None and (_oku(lambda: int(ss.Count), 0) or 0) > 0:
+            kume, secildi = ss, True
+    toplam = _oku(lambda: int(kume.Count))
     if toplam is None:
         raise _Hata("Varlık sayısı okunamadı; AutoCAD meşgul olabilir (komut ya da pencere açıksa Esc'ye bas).")
     ins = _oku(lambda: int(doc.GetVariable("INSUNITS")))
     out: list[dict] = []
     okunan = min(toplam, sinir)
     for i in range(okunan):
-        v = _oku(lambda i=i: ms.Item(i))
+        v = _oku(lambda i=i: kume.Item(i))
         if v is None:
             continue
-        on = str(_oku(lambda: v.ObjectName, "") or "").lower()
-        kat = str(_oku(lambda: v.Layer, "0") or "0")
-        if "acdbline" in on:
-            uz = _oku(lambda: float(v.Length), 0.0)
-            a, b = _oku(lambda: tuple(v.StartPoint)), _oku(lambda: tuple(v.EndPoint))
-            out.append({"tur": "cizgi", "katman": kat, "uzunluk": uz, "noktalar": [a[:2], b[:2]] if a and b else []})
-        elif "polyline" in on:
-            uz = _oku(lambda: float(v.Length), 0.0)
-            kor = _oku(lambda: list(v.Coordinates), []) or []
-            adim = 3 if ("3d" in on) else 2
-            nk = [(kor[j], kor[j + 1]) for j in range(0, len(kor) - adim + 1, adim)]
-            if _oku(lambda: bool(v.Closed), False) and nk:
-                nk.append(nk[0])
-            out.append({"tur": "polyline", "katman": kat, "uzunluk": uz, "noktalar": nk})
-        elif "acdbarc" in on:
-            out.append({"tur": "yay", "katman": kat, "uzunluk": _oku(lambda: float(v.ArcLength), 0.0), "noktalar": []})
-        elif "blockreference" in on:
-            ad = _oku(lambda: str(v.EffectiveName), None) or _oku(lambda: str(v.Name), "?")
-            nit = ""
-            if _oku(lambda: bool(v.HasAttributes), False):
-                at = _oku(lambda: list(v.GetAttributes()), []) or []
-                nit = " ".join(str(_oku(lambda a=a: a.TextString, "")) for a in at[:12])
-            out.append({"tur": "blok", "katman": kat, "blok": ad, "adet": 1, "nitelik": nit})
-    return {"kayitlar": out, "insunits": ins, "toplam": toplam, "okunan": okunan, "belge": str(_oku(lambda: doc.Name, "adsız"))}
+        k = _com_kayit(v)
+        if k is not None:
+            out.append(k)
+    return {"kayitlar": out, "insunits": ins, "toplam": toplam, "okunan": okunan, "belge": str(_oku(lambda: doc.Name, "adsız")), "secim": secildi}
 
 
 # ---- hesap ----------------------------------------------------------------------------------------
@@ -496,6 +534,8 @@ def hesapla(veri: dict, kurallar: list[dict], disiplin: str, carpan: float, fire
     grup: dict[tuple, dict] = {}
     sinifsiz: dict[tuple, dict] = {}
     for k in veri["kayitlar"]:
+        if k["tur"] == "yazi":
+            continue
         blok = k.get("blok", "")
         olcu = "adet" if k["tur"] == "blok" else "uzunluk"
         r = siniflandir(k["katman"], blok, olcu, kurallar)
@@ -556,6 +596,548 @@ def csv_yaz(satir: list[dict], ad: str) -> Path:
         for s in satir:
             w.writerow([s["disiplin"], s["kalem"], s["cap"], s["aciklama"], str(s["miktar"]).replace(".", ","), s["birim"], s["katmanlar"], "", ""])
     return yol
+
+
+# ---- boru ağı, çap atama, fittings (malzeme listesi) ----------------------------------------------
+def _nokta_dogru(p, a, b) -> tuple[float, float]:
+    """(p noktasının a-b doğru parçasına uzaklığı, doğru üstündeki konum t 0..1)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n2 = dx * dx + dy * dy
+    if n2 <= 1e-18:
+        return math.dist(p, a), 0.0
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / n2))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dy)), t
+
+
+def cap_norm(c: str) -> str:
+    """Çapı tek yazıma getirir: '3/4" (DN20)' -> 'DN20'; boşsa ''. Ø ve mm değerleri olduğu gibi kalır."""
+    m = re.search(r"DN\d+", c or "")
+    return m.group(0) if m else (c or "")
+
+
+def cap_deger(c: str) -> int:
+    m = re.search(r"\d+", c or "")
+    return int(m.group(0)) if m else 0
+
+
+class Ag:
+    """Boru parçalarını düğümlerle birleştirir. Birim: çizim birimi; tol de çizim biriminde."""
+
+    def __init__(self, tol: float, hucre: float) -> None:
+        self.tol = max(tol, 1e-9)
+        self.xy: list[tuple[float, float]] = []
+        self._h: dict[tuple[int, int], list[int]] = {}
+        self.hucre = max(hucre, self.tol * 10)
+        self.seg: list[dict] = []
+
+    def dugum(self, p) -> int:
+        p = (float(p[0]), float(p[1]))  # LWPOLYLINE noktalarında üçüncü değer bulge olabilir
+        cx, cy = int(p[0] // self.tol), int(p[1] // self.tol)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for i in self._h.get((cx + dx, cy + dy), ()):
+                    if math.dist(self.xy[i], p) <= self.tol:
+                        return i
+        self.xy.append((float(p[0]), float(p[1])))
+        self._h.setdefault((cx, cy), []).append(len(self.xy) - 1)
+        return len(self.xy) - 1
+
+    def ekle(self, a, b, sistem: str, cap: str, kat: str) -> None:
+        """Ham parça ekler (T bölme sonra yapılır)."""
+        if math.dist(a[:2], b[:2]) < self.tol * 0.5:
+            return
+        self.seg.append({"a": self.dugum(a), "b": self.dugum(b), "sistem": sistem, "cap": cap, "kaynak": "katman" if cap else "", "kat": kat})
+
+    def izgara(self, pay: float) -> tuple[dict, list[int]]:
+        """Parçaları hücrelere dizer (her parça, sınır kutusunun pay kadar dışındaki hücrelere de yazılır). Çok hücreye yayılanlar 'uzun' listesine gider."""
+        izg: dict[tuple[int, int], list[int]] = {}
+        uzun: list[int] = []
+        h = self.hucre
+        for i, s in enumerate(self.seg):
+            a, b = self.xy[s["a"]], self.xy[s["b"]]
+            x0, x1 = sorted((a[0], b[0]))
+            y0, y1 = sorted((a[1], b[1]))
+            cx0, cx1, cy0, cy1 = int((x0 - pay) // h), int((x1 + pay) // h), int((y0 - pay) // h), int((y1 + pay) // h)
+            if (cx1 - cx0 + 1) * (cy1 - cy0 + 1) > 2500:
+                uzun.append(i)
+                continue
+            for cx in range(cx0, cx1 + 1):
+                for cy in range(cy0, cy1 + 1):
+                    izg.setdefault((cx, cy), []).append(i)
+        return izg, uzun
+
+    def t_bol(self) -> int:
+        """Başka bir parçanın ortasına değen düğümlerde o parçayı böler (T bağlantılar). Bölünen yer sayısını döndürür."""
+        izgara, uzun = self.izgara(self.tol)
+        h = self.hucre
+        bolumler: dict[int, list[tuple[float, int]]] = {}
+        for nid, p in enumerate(self.xy):
+            aday = set(izgara.get((int(p[0] // h), int(p[1] // h)), ())) | set(uzun)
+            for i in aday:
+                s = self.seg[i]
+                if nid in (s["a"], s["b"]):
+                    continue
+                d, t = _nokta_dogru(p, self.xy[s["a"]], self.xy[s["b"]])
+                if d <= self.tol and 0.0 < t < 1.0:
+                    bolumler.setdefault(i, []).append((t, nid))
+        if not bolumler:
+            return 0
+        yeni = []
+        sayi = 0
+        for i, s in enumerate(self.seg):
+            if i not in bolumler:
+                yeni.append(s)
+                continue
+            zincir = [s["a"]] + [n for _, n in sorted(set(bolumler[i]))] + [s["b"]]
+            sayi += len(zincir) - 2
+            for u, v in zip(zincir, zincir[1:]):
+                if u != v:
+                    yeni.append(dict(s, a=u, b=v))
+        self.seg = yeni
+        return sayi
+
+    def uzunluk(self, s: dict) -> float:
+        return math.dist(self.xy[s["a"]], self.xy[s["b"]])
+
+    def komsu(self) -> dict[int, list[int]]:
+        d: dict[int, list[int]] = {}
+        for i, s in enumerate(self.seg):
+            d.setdefault(s["a"], []).append(i)
+            d.setdefault(s["b"], []).append(i)
+        return d
+
+    def yon(self, i: int, dugum: int) -> tuple[float, float]:
+        s = self.seg[i]
+        o = s["b"] if s["a"] == dugum else s["a"]
+        p, q = self.xy[dugum], self.xy[o]
+        n = math.dist(p, q) or 1.0
+        return ((q[0] - p[0]) / n, (q[1] - p[1]) / n)
+
+
+def _sapma(d1, d2) -> float:
+    """İki yön (düğümden dışarı) arasında düz devamdan sapma, derece: 0 = düz, 90 = dik."""
+    c = max(-1.0, min(1.0, d1[0] * d2[0] + d1[1] * d2[1]))
+    return 180.0 - math.degrees(math.acos(c))
+
+
+def yazidan_cap_ata(ag: Ag, yazilar: list[tuple[tuple[float, float], str]], menzil: float) -> int:
+    """Her çap yazısını YALNIZ en yakın (menzil içindeki) boru parçasına bağlar (kaynak='yazı'); öteki parçalar çapı komşudan alır.
+    Yazı iki ayrı boru arasında kaldıysa (ikinci boru en yakının %30'u kadar yakınsa) sayılır ve döndürülür."""
+    if not yazilar or not ag.seg:
+        return 0
+    izg, uzun = ag.izgara(menzil)
+    h = ag.hucre
+    en_iyi: dict[int, tuple[float, str]] = {}
+    belirsiz = 0
+    for p, cap in yazilar:
+        aday = set(izg.get((int(p[0] // h), int(p[1] // h)), ())) | set(uzun)
+        olc = sorted((d, i) for i in aday for d in [_nokta_dogru(p, ag.xy[ag.seg[i]["a"]], ag.xy[ag.seg[i]["b"]])[0]] if d <= menzil)
+        if not olc:
+            continue
+        d0, i0 = olc[0]
+        dugumler = {ag.seg[i0]["a"], ag.seg[i0]["b"]}
+        for d1, i1 in olc[1:]:
+            if not dugumler & {ag.seg[i1]["a"], ag.seg[i1]["b"]} and d1 <= d0 * 1.3 + ag.tol:
+                belirsiz += 1
+                break
+        if ag.seg[i0]["kaynak"] == "katman":
+            continue  # katman adındaki çap yazıdan güçlüdür
+        if i0 not in en_iyi or d0 < en_iyi[i0][0]:
+            en_iyi[i0] = (d0, cap)
+    for i, (_, cap) in en_iyi.items():
+        ag.seg[i]["cap"], ag.seg[i]["kaynak"] = cap, "yazı"
+    return belirsiz
+
+
+def cap_yay(ag: Ag) -> None:
+    """Bilinen çapı, çap değişmeyen bağlantılar üzerinden komşu parçalara yayar (dirsekte çap değişmez; T'de yalnız düz geçişte).
+    Yayılanlar kaynak='komşu' olur."""
+    kom = ag.komsu()
+    degisti = True
+    tur = 0
+    while degisti and tur < 200:
+        degisti = False
+        tur += 1
+        for nid, idler in kom.items():
+            if len(idler) == 2:
+                ciftler = [(idler[0], idler[1])]
+            elif len(idler) in (3, 4):
+                ciftler = []
+                for x in range(len(idler)):
+                    for y in range(x + 1, len(idler)):
+                        if _sapma(ag.yon(idler[x], nid), ag.yon(idler[y], nid)) < 20.0:
+                            ciftler.append((idler[x], idler[y]))
+            else:
+                continue
+            for i, j in ciftler:
+                si, sj = ag.seg[i], ag.seg[j]
+                if si["cap"] and not sj["cap"]:
+                    sj["cap"], sj["kaynak"], degisti = si["cap"], "komşu", True
+                elif sj["cap"] and not si["cap"]:
+                    si["cap"], si["kaynak"], degisti = sj["cap"], "komşu", True
+
+
+def fitting_cikar(ag: Ag) -> tuple[dict, int]:
+    """Düğümlerden tahmini fittings: {(sistem, malzeme, çap): adet}, serbest uç sayısı."""
+    kom = ag.komsu()
+    f: dict[tuple[str, str, str], int] = {}
+    serbest = 0
+
+    def ekle(sistem, ad, cap):
+        f[(sistem, ad, cap or "çap belirtilmemiş")] = f.get((sistem, ad, cap or "çap belirtilmemiş"), 0) + 1
+
+    for nid, idler in kom.items():
+        seg = [ag.seg[i] for i in idler]
+        sistem = seg[0]["sistem"]
+        caps = [x["cap"] for x in seg]
+        bil = [c for c in caps if c]
+        en_buyuk = max(bil, key=cap_deger) if bil else ""
+        if len(idler) == 1:
+            serbest += 1
+        elif len(idler) == 2:
+            sp = _sapma(ag.yon(idler[0], nid), ag.yon(idler[1], nid))
+            if sp >= 67.5:
+                ekle(sistem, "Dirsek 90°", en_buyuk)
+            elif sp >= 20.0:
+                ekle(sistem, "Dirsek 45°", en_buyuk)
+            if caps[0] and caps[1] and caps[0] != caps[1]:
+                a, b = sorted((caps[0], caps[1]), key=cap_deger, reverse=True)
+                ekle(sistem, "Redüksiyon", f"{a} → {b}")
+        elif len(idler) == 3:
+            en = min(((_sapma(ag.yon(idler[x], nid), ag.yon(idler[y], nid)), x, y) for x in range(3) for y in range(x + 1, 3)))
+            _, x, y = en
+            k = ({0, 1, 2} - {x, y}).pop()
+            ana = [c for c in (caps[x], caps[y]) if c]
+            ana_c = max(ana, key=cap_deger) if ana else ""
+            dal = caps[k]
+            if ana_c and dal and ana_c != dal:
+                ekle(sistem, "Te (redüksiyonlu)", f"{ana_c} x {dal}")
+            else:
+                ekle(sistem, "Te", ana_c or dal)
+            if caps[x] and caps[y] and caps[x] != caps[y]:
+                a, b = sorted((caps[x], caps[y]), key=cap_deger, reverse=True)
+                ekle(sistem, "Redüksiyon", f"{a} → {b}")
+        elif len(idler) == 4:
+            ekle(sistem, "Çapraz bağlantı (4 yollu)", en_buyuk)
+        else:
+            ekle(sistem, f"Karma bağlantı ({len(idler)} yollu) - elle kontrol", en_buyuk)
+    return f, serbest
+
+
+# ---- Excel (.xlsx) yazıcı: yalnız standart kütüphane --------------------------------------------
+def _xml(t) -> str:
+    t = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(t))
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def _sutun(i: int) -> str:
+    s = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def xlsx_yaz(yol: Path, sayfalar: list[dict]) -> None:
+    """sayfalar: [{'ad', 'basliklar', 'satirlar', 'genislik': [..], 'formul': {sutun_no: '=E{r}*H{r}'}}]. Sayılar sayı, '=' ile başlayanlar formül."""
+    import zipfile
+
+    ct = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>', '<Default Extension="xml" ContentType="application/xml"/>',
+          '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
+          '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>']
+    wb = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>']
+    rel = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">']
+    dosyalar: dict[str, str] = {}
+    for n, sf in enumerate(sayfalar, 1):
+        ct.append(f'<Override PartName="/xl/worksheets/sheet{n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>')
+        ad = re.sub(r"[\\/*?:\[\]]", " ", sf["ad"])[:31]
+        wb.append(f'<sheet name="{_xml(ad)}" sheetId="{n}" r:id="rId{n}"/>')
+        rel.append(f'<Relationship Id="rId{n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{n}.xml"/>')
+        x = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
+             '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>']
+        if sf.get("genislik"):
+            x.append("<cols>" + "".join(f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(sf["genislik"])) + "</cols>")
+        x.append("<sheetData>")
+        x.append('<row r="1">' + "".join(f'<c r="{_sutun(i)}1" t="inlineStr" s="1"><is><t>{_xml(b)}</t></is></c>' for i, b in enumerate(sf["basliklar"])) + "</row>")
+        for r, satir in enumerate(sf["satirlar"], 2):
+            hucre = []
+            for i, v in enumerate(satir):
+                ref = f"{_sutun(i)}{r}"
+                if isinstance(v, str) and v.startswith("="):
+                    hucre.append(f'<c r="{ref}" s="2"><f>{_xml(v[1:].replace("{r}", str(r)))}</f></c>')
+                elif isinstance(v, bool) or v is None or v == "":
+                    continue
+                elif isinstance(v, (int, float)):
+                    hucre.append(f'<c r="{ref}" s="{2 if isinstance(v, float) else 0}"><v>{v}</v></c>')
+                else:
+                    hucre.append(f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{_xml(v)}</t></is></c>')
+            x.append(f'<row r="{r}">' + "".join(hucre) + "</row>")
+        x.append("</sheetData></worksheet>")
+        dosyalar[f"xl/worksheets/sheet{n}.xml"] = "".join(x)
+    ct.append("</Types>")
+    wb.append("</sheets></workbook>")
+    rel.append(f'<Relationship Id="rId{len(sayfalar) + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+    stil = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts>'
+            '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
+            '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+            '<fill><patternFill patternType="solid"><fgColor rgb="FFD9E2F3"/><bgColor indexed="64"/></patternFill></fill></fills>'
+            '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+            '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+            '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+            '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>')
+    kok = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+           '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    gecici = yol.with_name(yol.name + ".tmp")
+    with zipfile.ZipFile(gecici, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "".join(ct))
+        z.writestr("_rels/.rels", kok)
+        z.writestr("xl/workbook.xml", "".join(wb))
+        z.writestr("xl/_rels/workbook.xml.rels", "".join(rel))
+        z.writestr("xl/styles.xml", stil)
+        for ad, ic in dosyalar.items():
+            z.writestr(ad, ic)
+    os.replace(gecici, yol)
+
+
+def xlsx_dogrula(yol: Path, beklenen_satir: int) -> bool:
+    """Yazılan dosyayı geri açıp ilk sayfadaki satır sayısını kontrol eder."""
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(yol) as z:
+            if z.testzip() is not None:
+                return False
+            ic = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        return len(re.findall(r"<row ", ic)) == beklenen_satir + 1
+    except Exception:
+        return False
+
+
+def _pencere(p: dict) -> tuple[float, float, float, float] | None:
+    ham = str(p.get("pencere") or "").strip()
+    if not ham:
+        return None
+    try:
+        ayr = r"\s*;\s*" if ";" in ham else r"[,\s]+"  # ';' varsa ondalık virgül olabilir; yoksa virgül ayırıcıdır (ondalık için nokta)
+        v = [float(x.replace(",", ".")) for x in re.split(ayr, ham) if x]
+    except ValueError:
+        raise _Hata("pencere 'x1,y1,x2,y2' biçiminde (çizim birimi) olmalı.")
+    if len(v) != 4:
+        raise _Hata("pencere 4 sayı olmalı: x1 y1 x2 y2.")
+    return (min(v[0], v[2]), min(v[1], v[3]), max(v[0], v[2]), max(v[1], v[3]))
+
+
+def _ici(k: dict, w) -> bool:
+    nk = k.get("noktalar") or ([k["nokta"]] if k.get("nokta") else [])
+    if not nk:
+        return True
+    return any(w[0] <= q[0] <= w[2] and w[1] <= q[1] <= w[3] for q in nk)
+
+
+def malzeme_listesi(p: dict) -> str:
+    try:
+        def sayi(ad, vars):
+            v = p.get(ad)
+            return vars if v is None or v == "" else float(v)  # 0 verilirse 0 kalır (varsayılana dönmez), sınır denetimi aşağıda
+
+        fire, mesafe_m, tol_mm, cubuk = sayi("fire_yuzde", 0.0), sayi("metin_mesafe_m", 1.5), sayi("birlesme_toleransi_mm", 20.0), sayi("cubuk_boyu_m", 6.0)
+    except (TypeError, ValueError):
+        raise _Hata("fire_yuzde, metin_mesafe_m, birlesme_toleransi_mm ve cubuk_boyu_m sayı olmalı.")
+    if not (0 <= fire <= 30 and 0.1 <= mesafe_m <= 10 and 1 <= tol_mm <= 200 and 0 <= cubuk <= 12):
+        raise _Hata("Değerler sınır dışı: fire 0-30, metin_mesafe_m 0,1-10, birlesme_toleransi_mm 1-200, cubuk_boyu_m 0-12.")
+    kaynak = str(p.get("kaynak") or ("dxf" if p.get("dosya_yolu") else "autocad")).lower()
+    if kaynak == "dxf":
+        veri, ad = dxf_oku(_dxf_metni(str(p.get("dosya_yolu") or ""))), Path(str(p.get("dosya_yolu"))).stem
+    else:
+        try:
+            sinir = max(1000, min(int(p.get("tarama_siniri") or 30000), 100000))
+        except (TypeError, ValueError):
+            sinir = 30000
+        veri = autocad_oku(sinir, secim=p.get("secim_kullan") is not False)
+        ad = Path(veri.get("belge", "cizim")).stem
+    carpan, kaynak_c = carpan_bul(veri.get("insunits"), p.get("birim_carpan"))
+    if carpan is None:
+        return "Yapılamadı: çizimde birim bilgisi yok. Kullanıcıya mm mi cm mi diye sor ve birim_carpan ver (mm: 0,001; cm: 0,01; m: 1); tahmin etme."
+    w = _pencere(p)
+    kayit = [k for k in veri["kayitlar"] if w is None or _ici(k, w)]
+    if not kayit:
+        return "Yapılamadı: seçilen alanda okunabilen eleman yok."
+    kurallar = kurallari_yukle()
+    elle = {fold(x) for x in re.split(r"[,;]", str(p.get("boru_katmanlari") or "")) if fold(x)}
+    sistem_adi = str(p.get("sistem") or "").strip()[:40]
+    uyari: list[str] = []
+    ag = Ag(tol_mm / 1000.0 / carpan, 1.0 / carpan)
+    yazilar: list[tuple[tuple[float, float], str]] = []
+    bloklar: list[dict] = []
+    yay_m: dict[tuple[str, str], float] = {}
+    boru_katman: set[str] = set()
+    sayilmayan: dict[str, float] = {}
+    for k in kayit:
+        if k["tur"] == "yazi":
+            c = cap_norm(cap_oku(k["metin"], "boru", kesin=True))
+            if c:
+                yazilar.append((k["nokta"], c))
+            continue
+        if k["tur"] == "blok":
+            bloklar.append(k)
+            continue
+        r = siniflandir(k["katman"], "", "uzunluk", kurallar)
+        if fold(k["katman"]) in elle:
+            sistem = sistem_adi or k["katman"]
+        elif r is not None and r["disiplin"] == "mekanik" and r["cap"] == "boru":
+            sistem = r["kalem"]
+        else:
+            if k["uzunluk"] > 0:
+                sayilmayan[k["katman"]] = sayilmayan.get(k["katman"], 0.0) + k["uzunluk"] * carpan
+            continue
+        boru_katman.add(k["katman"])
+        cap = cap_norm(cap_oku(k["katman"], "boru"))
+        if k["tur"] == "yay":
+            yay_m[(sistem, cap or "çap belirtilmemiş")] = yay_m.get((sistem, cap or "çap belirtilmemiş"), 0.0) + k["uzunluk"] * carpan
+            continue
+        nk = k["noktalar"]
+        for a, b in zip(nk, nk[1:]):
+            ag.ekle(a, b, sistem, cap, k["katman"])
+    if not ag.seg and not yay_m:
+        return ("Tamamlandı: boru olarak sınıflanan parça bulunamadı. Boru katmanlarının adını boru_katmanlari ile ver (virgülle) ya da kural_ekle ile tanıt."
+                + (" Sayılmayan katmanlar: " + ", ".join(sorted(sayilmayan)[:8]) + "." if sayilmayan else ""))
+    bolunen = ag.t_bol()
+    belirsiz_yazi = yazidan_cap_ata(ag, yazilar, mesafe_m / carpan)
+    if belirsiz_yazi:
+        uyari.append(f"{belirsiz_yazi} çap yazısı iki ayrı borunun arasında kaldı (hangisine ait olduğu net değil); yakın boruları çizimde kontrol et.")
+    cap_yay(ag)
+    fit, serbest = fitting_cikar(ag)
+    # boru metrajı
+    boru: dict[tuple[str, str], dict] = {}
+    for s in ag.seg:
+        key = (s["sistem"], s["cap"] or "çap belirtilmemiş")
+        g = boru.setdefault(key, {"m": 0.0, "katman": 0.0, "yazı": 0.0, "komşu": 0.0, "yok": 0.0, "n": 0})
+        m = ag.uzunluk(s) * carpan
+        g["m"] += m
+        g[s["kaynak"] or "yok"] += m
+        g["n"] += 1
+    for key, m in yay_m.items():
+        g = boru.setdefault(key, {"m": 0.0, "katman": 0.0, "yazı": 0.0, "komşu": 0.0, "yok": 0.0, "n": 0})
+        g["m"] += m
+        g["katman" if key[1] != "çap belirtilmemiş" else "yok"] += m
+        g["n"] += 1
+    # bloklar: boru üzerindeyse o borunun çapını alır
+    blok_satir: dict[tuple, dict] = {}
+    for b in bloklar:
+        r = siniflandir(b["katman"], b["blok"], "adet", kurallar)
+        en = None
+        for s in ag.seg:
+            d, _ = _nokta_dogru(b["nokta"], ag.xy[s["a"]], ag.xy[s["b"]])
+            if d <= 0.3 / carpan and (en is None or d < en[0]):
+                en = (d, s)
+        boruda = en is not None
+        yaniltici = ""
+        if r is not None and r["disiplin"] != "mekanik":
+            if not boruda:
+                continue  # boruya değmeyen elektrik bloğu mekanik listeyi ilgilendirmez
+            yaniltici = f"adı '{r['kalem']}' ama boru üzerinde: KONTROL ET"  # blok adı yanıltıcı olabilir, sessizce atlama
+            r = None
+        cap = ""
+        if boruda:
+            cap = en[1]["cap"]
+        nc = cap_norm(cap_oku(b.get("nitelik", ""), "boru", kesin=True))
+        cap = nc or cap
+        sistem = en[1]["sistem"] if boruda else ""
+        if r is None:
+            kalem, durum = "Tanımsız blok", (yaniltici or ("boru üzerinde, sınıfı belirsiz" if boruda else "boruya değmiyor"))
+        else:
+            kalem, durum = r["kalem"], ("boru üzerinde" if boruda else "boru dışında")
+        key = (kalem, cap or ("çap belirtilmemiş" if boruda else ""), b["blok"], b["katman"], sistem, durum)
+        g = blok_satir.setdefault(key, {"adet": 0})
+        g["adet"] += b.get("adet", 1)
+    # --- tablolar
+    liste: list[list] = []
+    sira = 0
+
+    def satir(sistem, malzeme, cap, miktar, birim, not_="", cubuk_=""):
+        nonlocal sira
+        sira += 1
+        liste.append([sira, sistem, malzeme, cap, miktar, birim, cubuk_, not_, "", "=E{r}*I{r}"])
+
+    for (sistem, cap), g in sorted(boru.items()):
+        m = g["m"] * (1 + fire / 100.0)
+        notlar = []
+        if g["yazı"] > 0.005:
+            notlar.append(f"{_fm(g['yazı'] * (1 + fire / 100.0))} m çapı yazıdan atandı")
+        if g["komşu"] > 0.005:
+            notlar.append(f"{_fm(g['komşu'] * (1 + fire / 100.0))} m çapı komşu parçadan yayıldı")
+        if cap == "çap belirtilmemiş":
+            notlar.append("ÇAP BULUNAMADI, elle kontrol et")
+        satir(sistem, "Boru", cap, round(m, 2), "m", "; ".join(notlar), (math.ceil(m / cubuk) if cubuk else ""))
+    for (sistem, ad_, cap), n in sorted(fit.items()):
+        satir(sistem, ad_ + " (tahmini)", cap, n, "adet", "2B plandan düğüm sayımı")
+    for (kalem, cap, bad, kat, sistem, durum), g in sorted(blok_satir.items()):
+        if kalem == "Tanımsız blok" and not durum.startswith(("boru üzerinde", "adı ")):
+            continue
+        satir(sistem, f"{kalem}: {bad}", cap, g["adet"], "adet", "SINIFI KONTROL ET" if kalem == "Tanımsız blok" else durum)
+    boru_sf = [[s, c, round(g["m"], 2), round(g["katman"], 2), round(g["yazı"], 2), round(g["komşu"], 2), round(g["yok"], 2), g["n"]] for (s, c), g in sorted(boru.items())]
+    fit_sf = [[s, a, c, n] for (s, a, c), n in sorted(fit.items())]
+    blok_sf = [[bad, kat, kalem, cap, durum, g["adet"], sistem] for (kalem, cap, bad, kat, sistem, durum), g in sorted(blok_satir.items(), key=lambda x: (x[0][5], x[0][2]))]
+    aileler = {("DN" if c.startswith("DN") else "Ø" if c.startswith("Ø") else "mm") for (_, c) in boru if c != "çap belirtilmemiş"}
+    if len(aileler) > 1:
+        uyari.append("Çaplar karışık yazılmış (" + ", ".join(sorted(aileler)) + "): DN ile Ø/mm aynı şey değildir (örn. Ø42 dış çap, DN40 anma çapı); bağlantıdaki redüksiyonlar yanlış çıkabilir, birleştirip kontrol et.")
+    belirsiz_m = sum(g["m"] for (s, c), g in boru.items() if c == "çap belirtilmemiş")
+    toplam_m = sum(g["m"] for g in boru.values())
+    notlar_sf = [
+        ["Kaynak", f"{kaynak} ({ad})" + (" — AutoCAD'de seçili alan" if veri.get("secim") else "")],
+        ["Tarih", datetime.now().strftime("%Y-%m-%d %H:%M")],
+        ["Birim", kaynak_c], ["Fire", f"%{_fm(fire, 0)} (yalnız boru metrajına)"],
+        ["Çubuk boyu", f"{_fm(cubuk, 1)} m" if cubuk else "kapalı"],
+        ["Birleşme toleransı", f"{_fm(tol_mm, 0)} mm"], ["Yazıdan çap menzili", f"{_fm(mesafe_m, 1)} m"],
+        ["T bağlantı olarak bölünen yer", bolunen], ["Serbest boru ucu (bilgi)", serbest],
+        ["ÖNEMLİ", "Fittings 2B plandaki düğümlerden TAHMİNİ sayılır: düşey (kolon) borular, planda görünmeyen bağlantılar ve bloğun içindeki parçalar yoktur. Ön listedir; sipariş öncesi kontrol et."],
+        ["Çap kaynağı", "Önce katman adı, sonra çizimdeki en yakın çap yazısı (DN, Ø, inç), sonra aynı hat boyunca komşu parçadan. Yazı yanlış boruya yakınsa çap yanlış atanabilir; 'Boru Metrajı' sayfasında kaynak dağılımına bak."],
+        ["Bloklar", "Blok adı yanıltıcı olabilir: 'Bloklar (kontrol)' sayfasında tüm blokları gör; yanlışsa kural_ekle ile blok adını doğru kaleme bağla."],
+    ]
+    if "toplam" in veri and veri["okunan"] < veri["toplam"]:
+        uyari.append(f"Çizimde {veri['toplam']} varlık var, yalnız ilk {veri['okunan']} okundu; liste eksik (tarama_siniri artır).")
+        notlar_sf.append(["UYARI", uyari[-1]])
+    if sayilmayan:
+        top = sorted(sayilmayan.items(), key=lambda x: -x[1])[:6]
+        uyari.append("Boru sayılmayan katmanlar: " + ", ".join(f"{k} ({_fm(v)} m)" for k, v in top) + ". Boruysa boru_katmanlari ile ver.")
+        notlar_sf.append(["Boru sayılmayan katmanlar", "; ".join(f"{k} ({_fm(v)} m)" for k, v in sorted(sayilmayan.items(), key=lambda x: -x[1])[:40])])
+    if len(aileler) > 1:
+        notlar_sf.append(["UYARI", uyari[-1] if "karışık" in uyari[-1] else next(u for u in uyari if "karışık" in u)])
+    if belirsiz_m > 0.005:
+        uyari.append(f"{_fm(belirsiz_m)} m borunun çapı bulunamadı (yazı menzilde değil ya da hiç yok).")
+    CIKTI.mkdir(parents=True, exist_ok=True)
+    guv = re.sub(r"[^A-Za-z0-9_-]+", "_", fold(ad).replace(" ", "_"))[:40] or "cizim"
+    yol = CIKTI / f"malzeme-{guv}-{datetime.now():%Y%m%d-%H%M%S}.xlsx"
+    xlsx_yaz(yol, [
+        {"ad": "Malzeme Listesi", "basliklar": ["Sıra", "Sistem", "Malzeme", "Çap", "Miktar", "Birim", "Çubuk adedi", "Not", "Birim fiyat", "Tutar"],
+         "satirlar": liste, "genislik": [6, 24, 40, 16, 12, 8, 12, 60, 12, 14]},
+        {"ad": "Boru Metrajı", "basliklar": ["Sistem", "Çap", "Toplam m", "Katmandan m", "Yazıdan m", "Komşudan m", "Çapsız m", "Parça sayısı"], "satirlar": boru_sf, "genislik": [26, 18, 12, 14, 12, 14, 12, 12]},
+        {"ad": "Fittings", "basliklar": ["Sistem", "Fitting", "Çap", "Adet (tahmini)"], "satirlar": fit_sf, "genislik": [26, 34, 24, 14]},
+        {"ad": "Bloklar (kontrol)", "basliklar": ["Blok adı", "Katman", "Sınıf", "Çap", "Durum", "Adet", "Sistem"], "satirlar": blok_sf, "genislik": [30, 24, 26, 16, 30, 8, 24]},
+        {"ad": "Notlar", "basliklar": ["Konu", "Açıklama"], "satirlar": notlar_sf, "genislik": [30, 120]},
+    ])
+    dogru = xlsx_dogrula(yol, len(liste))
+    ozet = []
+    for (sistem, cap), g in sorted(boru.items(), key=lambda x: -x[1]["m"])[:10]:
+        ozet.append(f"{sistem} {cap}: {_fm(g['m'] * (1 + fire / 100.0))} m")
+    fsay: dict[str, int] = {}
+    for (s, a, c), n in fit.items():
+        fsay[a] = fsay.get(a, 0) + n
+    fozet = ", ".join(f"{n} {a.lower()}" for a, n in sorted(fsay.items(), key=lambda x: -x[1])[:6])
+    tanimsiz = sum(g["adet"] for (kalem, *_), g in blok_satir.items() if kalem == "Tanımsız blok")
+    durum_s = "Tamamlandı" if dogru else "Doğrulanamadı"
+    r = (f"{durum_s}: '{ad}' malzeme listesi ({kaynak_c}): toplam {_fm(toplam_m)} m boru. " + "; ".join(ozet) + ". "
+         f"Tahmini fittings: {fozet or 'yok'}. {sum(g['adet'] for g in blok_satir.values())} blok ({tanimsiz} tanesi sınıflanamadı). Excel: {yol}.")
+    if not dogru:
+        r += " Dosya yazıldı ama geri açıp doğrulayamadım; Excel'de açılıp açılmadığını kontrol et."
+    if uyari:
+        r += " Uyarı: " + " ".join(uyari)
+    return r + " Ön listedir; fittings plandan tahmin edilir, sipariş öncesi kontrol et."
 
 
 # ---- işlemler -------------------------------------------------------------------------------------
@@ -631,6 +1213,8 @@ def katmanlar(p: dict) -> str:
     kurallar = kurallari_yukle()
     kat: dict[str, dict] = {}
     for k in veri["kayitlar"]:
+        if k["tur"] == "yazi":
+            continue
         d = kat.setdefault(k["katman"], {"uz": 0.0, "cizgi": 0, "blok": 0})
         if k["tur"] == "blok":
             d["blok"] += k.get("adet", 1)
@@ -694,7 +1278,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
         p = parameters if isinstance(parameters, dict) else {}
         islem = str(p.get("islem") or "").strip().lower()
-        tablo = {"metraj": metraj, "katmanlar": katmanlar, "kurallar": kurallar, "kural_ekle": kural_ekle, "kural_sifirla": kural_sifirla}
+        tablo = {"metraj": metraj, "malzeme_listesi": malzeme_listesi, "katmanlar": katmanlar, "kurallar": kurallar, "kural_ekle": kural_ekle, "kural_sifirla": kural_sifirla}
         if islem not in tablo:
             return "Yapılamadı: geçerli bir işlem belirtilmedi. İşlemler: " + ", ".join(tablo) + "."
         return tablo[islem](p)

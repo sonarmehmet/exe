@@ -271,6 +271,218 @@ class DxfMetrajTesti(unittest.TestCase):
         self.assertIn("4,0 m", self.m.run({"islem": "metraj", "dosya_yolu": self._dosya([kare])}))
 
 
+def yazi(katman, x, y, metin):
+    return [(0, "TEXT"), (8, katman), (10, x), (20, y), (1, metin)]
+
+
+def insert(katman, ad, x, y):
+    return [(0, "INSERT"), (8, katman), (2, ad), (10, x), (20, y)]
+
+
+def oda():
+    """Ana hat DN50 (x 0-5 m), 5 m'de DN42 dış çaplı devam, 2 m'de T branşman 1" ve dirsekli devamı, boru üzerinde yanıltıcı adlı blok."""
+    return [
+        cizgi("M-ISITMA", 0, 0, 5000, 0),
+        cizgi("M-ISITMA", 5000, 0, 8000, 0),
+        cizgi("M-ISITMA", 2000, 0, 2000, 3000),
+        poli("M-ISITMA", [(2000, 3000), (2000, 3500), (4000, 3500)]),
+        yazi("YAZI", 1000, 300, "DN50"), yazi("YAZI", 6500, 300, "%%c42"), yazi("YAZI", 2300, 1500, '1"'),
+        yazi("YAZI", 500, 2500, "101"),
+        insert("0", "PRIZ", 1000, 0), insert("0", "KURESEL VANA", 3500, 0), insert("0", "MASA", 9000, 9000),
+    ]
+
+
+class MalzemeListesiTesti(unittest.TestCase):
+    def setUp(self):
+        self.m = yukle()
+        self.t = tempfile.TemporaryDirectory()
+        self.tp = Path(self.t.name)
+        self.m.CIKTI = self.tp / "metraj"
+        self.m.KLASOR = self.tp / "cad"
+        self.m.KURAL_DOSYASI = self.tp / "cad" / "kurallar.json"
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def _d(self, v, ins=4):
+        f = self.tp / "oda.dxf"
+        f.write_text(dxf(v, ins), "utf-8")
+        return str(f)
+
+    def _xlsx(self, r):
+        import re
+        import zipfile
+
+        yol = Path(re.search(r"Excel: (\S+\.xlsx)", r).group(1))
+        with zipfile.ZipFile(yol) as z:
+            sayfalar = {n: z.read(n).decode("utf-8") for n in z.namelist()}
+        return yol, sayfalar
+
+    def test_oda_cikti(self):
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(oda())})
+        self.assertTrue(r.startswith("Tamamlandı"), r)
+        self.assertIn("toplam 13,5 m boru", r)  # 5+3+3+0,5+2
+        self.assertIn("Isıtma borusu DN25: 5,5 m", r)  # branşman: 1" yazısı + dirsekli devam komşudan
+        self.assertIn("Isıtma borusu DN50: 5,0 m", r)
+        self.assertIn("Ø42: 3,0 m", r)
+        self.assertIn("1 te (redüksiyonlu)", r)
+        self.assertIn("1 redüksiyon", r)
+        self.assertIn("1 dirsek 90°", r)
+        self.assertNotIn("101", r)  # oda numarası çap sayılmadı
+        self.assertIn("Çaplar karışık", r)  # DN ile Ø birlikte: uyar
+
+    def test_xlsx_icerik_ve_formul(self):
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(oda()), "fire_yuzde": 10})
+        yol, sf = self._xlsx(r)
+        self.assertTrue(yol.exists())
+        self.assertEqual(sorted(n for n in sf if n.startswith("xl/worksheets/")), [f"xl/worksheets/sheet{i}.xml" for i in range(1, 6)])
+        ml = sf["xl/worksheets/sheet1.xml"]
+        self.assertIn("Malzeme", ml)
+        self.assertIn("<f>E2*I2</f>", ml)  # tutar formülü
+        self.assertIn("<v>6.05</v>", ml)  # 5,5 m x 1,10 fire
+        self.assertIn("Çubuk adedi", ml)
+        self.assertIn("Bloklar (kontrol)", sf["xl/workbook.xml"])
+
+    def test_yaniltici_blok_adi_sessizce_dusmez(self):
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(oda())})
+        _, sf = self._xlsx(r)
+        tum = "".join(sf.values())
+        self.assertIn("adı &apos;Priz&apos; ama boru üzerinde: KONTROL ET".replace("&apos;", "'"), tum)
+        self.assertIn("SINIFI KONTROL ET", sf["xl/worksheets/sheet1.xml"])
+        self.assertIn("KURESEL VANA", sf["xl/worksheets/sheet1.xml"])
+        self.assertIn("DN50", sf["xl/worksheets/sheet4.xml"])  # vana kendi adına değil boru üzerinde: borunun çapını alır
+        self.assertIn("boruya değmiyor", sf["xl/worksheets/sheet4.xml"])  # MASA kontrol sayfasında
+        self.assertNotIn("MASA", sf["xl/worksheets/sheet1.xml"])  # ama malzeme listesini kirletmez
+
+    def test_elektrik_blogu_boruya_degmiyorsa_listeye_girmez(self):
+        v = [cizgi("M-ISITMA-DN25", 0, 0, 1000, 0), insert("E-PRIZ", "PRIZ", 50000, 50000)]
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)})
+        _, sf = self._xlsx(r)
+        self.assertNotIn("PRIZ", "".join(sf.values()))
+
+    def test_birimsiz_cizim_tahmin_yok(self):
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(oda(), ins=0)})
+        self.assertTrue(r.startswith("Yapılamadı"), r)
+        self.assertIn("mm mi cm mi", r)
+        self.assertTrue(self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(oda(), ins=0), "birim_carpan": 0.001}).startswith("Tamamlandı"))
+
+    def test_boru_katmani_taninmiyorsa_istenir(self):
+        v = [cizgi("KATMAN-X", 0, 0, 3000, 0), yazi("Y", 500, 200, "DN32")]
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)})
+        self.assertIn("boru_katmanlari", r)
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v), "boru_katmanlari": "katman-x", "sistem": "Kazan dairesi"})
+        self.assertIn("Kazan dairesi DN32: 3,0 m", r)
+
+    def test_yazi_menzil_disindaysa_capsiz(self):
+        v = [cizgi("M-ISITMA", 0, 0, 3000, 0), yazi("Y", 500, 5000, "DN32")]
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)})
+        self.assertIn("çap belirtilmemiş", r)
+        _, sf = self._xlsx(r)
+        self.assertIn("ÇAP BULUNAMADI", sf["xl/worksheets/sheet1.xml"])
+        self.assertIn("DN32", self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v), "metin_mesafe_m": 6}))
+
+    def test_katman_adindaki_cap_yazidan_once_gelir(self):
+        v = [cizgi("M-ISITMA-DN25", 0, 0, 3000, 0), yazi("Y", 500, 200, "DN80")]
+        self.assertIn("DN25: 3,0 m", self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)}))
+
+    def test_t_baglanti_ve_cap_yayilimi(self):
+        v = [cizgi("M-ISITMA", 0, 0, 6000, 0), cizgi("M-ISITMA", 3000, 0, 3000, 2000), yazi("Y", 1000, 200, "DN50"), yazi("Y", 3300, 1000, "DN25")]
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)})
+        self.assertIn("DN50: 6,0 m", r)  # ana hat tek yazıyla tümü; T'deki düz geçişte çap yayılır
+        self.assertIn("DN25: 2,0 m", r)  # branşman ana hattın çapını almaz
+        self.assertIn("1 te (redüksiyonlu)", r)
+
+    def test_dirsekte_cap_degismez_ve_cizgiler_birlesir(self):
+        v = [cizgi("M-ISITMA", 0, 0, 2000, 0), cizgi("M-ISITMA", 2005, 0, 2005, 3000), yazi("Y", 500, 200, "DN32")]  # 5 mm boşluk: birleşme toleransı içinde
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)})
+        self.assertIn("DN32: 5,0 m", r)
+        self.assertIn("1 dirsek 90°", r)
+        r2 = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v), "birlesme_toleransi_mm": 1})
+        self.assertNotIn("dirsek", r2)  # tolerans daraltılınca birleşmez
+
+    def test_dirsek_45_ve_serbest_uc(self):
+        v = [cizgi("M-ISITMA-DN20", 0, 0, 1000, 0), cizgi("M-ISITMA-DN20", 1000, 0, 2000, 1000)]
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)})
+        self.assertIn("1 dirsek 45°", r)
+
+    def test_pencere_ve_ince_ayar(self):
+        v = [cizgi("M-ISITMA-DN25", 0, 0, 1000, 0), cizgi("M-ISITMA-DN25", 50000, 0, 51000, 0)]
+        self.assertIn("toplam 1,0 m", self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v), "pencere": "-10,-10,2000,10"}))
+        self.assertIn("toplam 2,0 m", self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)}))
+        self.assertTrue(self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v), "pencere": "1,2,3"}).startswith("Yapılamadı"))
+        self.assertIn("seçilen alanda", self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v), "pencere": "900000,0,900001,1"}))
+        for kotu in ({"fire_yuzde": 99}, {"metin_mesafe_m": 0}, {"birlesme_toleransi_mm": 0}, {"cubuk_boyu_m": 50}):
+            self.assertTrue(self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v), **kotu}).startswith("Yapılamadı"), kotu)
+
+    def test_iki_boru_arasindaki_yazi_uyarilir(self):
+        v = [cizgi("M-ISITMA", 0, 0, 4000, 0), cizgi("M-ISITMA", 0, 400, 4000, 400), yazi("Y", 2000, 200, "DN25")]
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)})
+        self.assertIn("iki ayrı borunun arasında kaldı", r)
+
+    def test_pencere_ondalik_virgul(self):
+        v = [cizgi("M-ISITMA-DN25", 0, 0, 1000, 0)]
+        self.assertIn("toplam 1,0 m", self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v), "pencere": "-0,5; -0,5; 2000,5; 10,5"}))
+
+    def test_cubuk_hesabi(self):
+        v = [cizgi("M-ISITMA-DN25", 0, 0, 13000, 0)]
+        _, sf = self._xlsx(self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)}))
+        self.assertIn("<v>3</v>", sf["xl/worksheets/sheet1.xml"])  # 13 m / 6 m -> 3 çubuk
+        _, sf = self._xlsx(self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v), "cubuk_boyu_m": 4}))
+        self.assertIn("<v>4</v>", sf["xl/worksheets/sheet1.xml"])
+
+    def test_blok_niteliginden_cap_ve_boru_uzeri(self):
+        v = [cizgi("M-ISITMA-DN25", 0, 0, 2000, 0)] + [blok("0", "POMPA", nitelik="DN40") + [(10, 1000), (20, 100)]]
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)})
+        _, sf = self._xlsx(r)
+        self.assertIn("POMPA", sf["xl/worksheets/sheet1.xml"])
+        self.assertIn("DN40", sf["xl/worksheets/sheet1.xml"])
+
+    def test_cizgi_olmadan(self):
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d([insert("0", "X", 0, 0)])})
+        self.assertIn("boru olarak sınıflanan parça bulunamadı", r)
+
+    def test_yazi_temizleme(self):
+        y = self.m.yazi_temizle
+        self.assertEqual(y("%%c25"), "Ø25")
+        self.assertEqual(y("{\\fArial|b0;DN25}\\PGİDİŞ"), "DN25 GİDİŞ")
+        self.assertEqual(self.m.cap_oku("101", "boru", kesin=True), "")
+        self.assertEqual(self.m.cap_oku("101", "boru"), "101 mm")  # katman adında eski davranış
+        self.assertEqual(self.m.cap_norm('3/4" (DN20)'), "DN20")
+
+    def test_ag_t_bolme_ve_cap_yayma(self):
+        ag = self.m.Ag(10.0, 1000.0)
+        ag.ekle((0, 0), (1000, 0), "S", "DN50", "k")
+        ag.ekle((500, 0), (500, 400), "S", "", "k")
+        self.assertEqual(ag.t_bol(), 1)
+        self.assertEqual(len(ag.seg), 3)
+        self.m.cap_yay(ag)
+        self.assertEqual(sorted(s["cap"] for s in ag.seg), ["", "DN50", "DN50"])  # branşman ana hattın çapını almaz
+        f, serbest = self.m.fitting_cikar(ag)
+        self.assertEqual(serbest, 3)
+        self.assertEqual(sum(f.values()), 1)
+
+    def test_xlsx_ozel_karakter_ve_dogrulama(self):
+        yol = self.tp / "x.xlsx"
+        self.m.xlsx_yaz(yol, [{"ad": "A/B*?", "basliklar": ["Ad", "Tutar"], "satirlar": [["<&>\"'ğüş", 1.5], ["=", 2], [3, "=B{r}*2"]]}])
+        self.assertTrue(self.m.xlsx_dogrula(yol, 3))
+        self.assertFalse(self.m.xlsx_dogrula(yol, 4))
+        self.assertFalse(self.m.xlsx_dogrula(self.tp / "yok.xlsx", 1))
+
+    @unittest.skipUnless(__import__("shutil").which("soffice"), "LibreOffice yok")
+    def test_excel_gercekten_acilir(self):
+        import subprocess
+
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(oda())})
+        yol, _ = self._xlsx(r)
+        cikis = self.tp / "csv"
+        s = subprocess.run(["soffice", "--headless", "--convert-to", "csv", "--outdir", str(cikis), str(yol)], capture_output=True, timeout=120)
+        csv_ = cikis / (yol.stem + ".csv")
+        self.assertTrue(csv_.exists(), s.stderr[-300:])
+        ic = csv_.read_text("utf-8")
+        self.assertIn("Isıtma borusu,Boru,DN50,5,m", ic)
+        self.assertIn("Te (redüksiyonlu) (tahmini)", ic)
+
+
 class SahteAutoCadTesti(unittest.TestCase):
     """win32com yerine sahte nesneler: AutoCAD yolu, salt okuma, sınır ve hata durumları."""
 
@@ -291,6 +503,7 @@ class SahteAutoCadTesti(unittest.TestCase):
     class Doc:
         def __init__(self, ms, ins=4):
             self.ModelSpace = ms
+            self.PickfirstSelectionSet = SahteAutoCadTesti.Ms([])
             self.Name = "kat1.dwg"
             self._ins = ins
             self.yazildi = []
@@ -358,6 +571,24 @@ class SahteAutoCadTesti(unittest.TestCase):
         yama, _ = self._kur([], doc_yok=True)
         with yama, mock.patch.object(self.m.sys, "platform", "win32"):
             self.assertIn("açık çizim yok", self.m.run({"islem": "metraj"}))
+
+    def test_secili_alan_kullanilir_ve_yazi_blok_okunur(self):
+        V = self.V
+        tum = [V("AcDbLine", "M-ISITMA", Length=50000.0, StartPoint=(0, 0, 0), EndPoint=(50000, 0, 0))]
+        secili = [
+            V("AcDbLine", "M-ISITMA", Length=4000.0, StartPoint=(0, 0, 0), EndPoint=(4000, 0, 0)),
+            V("AcDbText", "YAZI", TextString="%%c32", InsertionPoint=(1000.0, 200.0, 0.0)),
+            V("AcDbBlockReference", "0", EffectiveName="VANA", HasAttributes=False, InsertionPoint=(2000.0, 0.0, 0.0)),
+        ]
+        yama, doc = self._kur(tum)
+        doc.PickfirstSelectionSet = self.Ms(secili)
+        with yama, mock.patch.object(self.m.sys, "platform", "win32"):
+            r = self.m.run({"islem": "malzeme_listesi", "kaynak": "autocad"})
+            tam = self.m.run({"islem": "malzeme_listesi", "kaynak": "autocad", "secim_kullan": False})
+        self.assertIn("toplam 4,0 m", r)
+        self.assertIn("Ø32: 4,0 m", r)
+        self.assertIn("1 blok", r)
+        self.assertIn("toplam 50,0 m", tam)  # seçim kullanma denince tüm çizim
 
     def test_windows_disinda_dxf_ister(self):
         with mock.patch.object(self.m.sys, "platform", "linux"):
