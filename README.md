@@ -1,8 +1,5 @@
 # .exe — JARVIS tabanlı masaüstü sesli asistanı
 
-Gemini Live ile konuşan, karakter (JARVIS / FRIDAY / ULTRON) seçilebilen masaüstü asistanı.
-Bu proje, **Alp Ünlü**'nün tasarlayıp geliştirdiği **JARVIS V4** çalışmasına dayanır; özgün yapımcıya teşekkürler.
-Bu sürümü geliştiren: **Mehmet Sonar**. Krediler ve üçüncü taraf teşekkürleri: `jarvis/about.py`.
 
 > JARVIS, FRIDAY ve ULTRON Marvel'ın karakterleridir. Proje resmî değildir, kâr amacı gütmeyen bir hayran yapımıdır.
 
@@ -67,11 +64,4 @@ Mantığı (kodu) değiştirmek için modülün `dis` dökümüne bakarak `.py` 
 └── requirements.txt
 ```
 
-## Bilinmesi gerekenler
 
-- `jarvis/` içindeki **47 modül yalnızca derlenmiş `.pyc`** olarak duruyor (Python 3.12 ile çalışır, düzenlenemez).
-  34 modül okunabilir kaynak. Ayrıntı: `docs/MODULLER.md`.
-- Okunabilir kaynakların geri derlemeden gelen 12 hatası düzeltildi (ör. kendiliğinden konuşmayı kilitleyen
-  bir kilit, yanlış çalışan koşullar, Türkçe ek hesabı). Testleri: `tests/`.
-- Bazı modüller yalnızca macOS içindir (`actions/media.py`, `actions/open_app.py`, `ui/window.pyc`...);
-  Windows karşılıkları `win_` önekiyle durur.
