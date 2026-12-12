@@ -15,7 +15,7 @@ ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hes
          "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme",
          "sonlu_eleman_on_analiz", "cnc_gcode_uretici", "talasli_imalat_zaman_maliyet", "uretim_planlama", "kalite_kontrol_spc",
          "malzeme_secimi", "motor_vfd_secimi", "plc_ladder_kod", "arduino_esp32_proje", "sensor_secimi_kalibrasyon",
-         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma", "birim_fiyat_analizi", "hakedis_hazirlama", "is_programi_gantt", "yedekleme_senkron", "arsiv_islemleri", "pdf_islemleri", "ocr_metin_cikarma", "gorsel_duzenleme", "ses_video_donusturme", "hatirlatici_ajanda", "sistem_bakim_temizlik", "ag_tanilama", "yazilim_kurulum_guncelleme", "parola_guvenlik", "git_github_yardimcisi", "sql_veritabani", "api_istemcisi", "regex_metin_isleme", "kod_inceleme_hata_ayikla", "test_yazma"]
+         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma", "birim_fiyat_analizi", "hakedis_hazirlama", "is_programi_gantt", "yedekleme_senkron", "arsiv_islemleri", "pdf_islemleri", "ocr_metin_cikarma", "gorsel_duzenleme", "ses_video_donusturme", "hatirlatici_ajanda", "sistem_bakim_temizlik", "ag_tanilama", "yazilim_kurulum_guncelleme", "parola_guvenlik", "git_github_yardimcisi", "sql_veritabani", "api_istemcisi", "regex_metin_isleme", "kod_inceleme_hata_ayikla", "test_yazma", "kod_dokumantasyon", "javascript_node_araclari", "web_sitesi_olusturma", "c_cpp_derleme", "excel_vba_makro"]
 _CACHE = {}
 
 
@@ -28,7 +28,7 @@ def yukle(ad):
     return _CACHE[ad]
 
 
-def cagir(ad, **kw):
+def cagir(ad, /, **kw):
     return yukle(ad).run(kw)
 
 
@@ -2300,6 +2300,185 @@ class TestYazmaTesti(unittest.TestCase):
         self.assertIn("@example.com", a)
         self.assertIn('"ad"', self.c(islem="ornek_veri", sema={"ad": "ad"}, adet=1, bicim="json"))
         self.assertIn("tür geçersiz", self.c(islem="ornek_veri", sema={"a": "zz"}))
+
+
+class KodDokumantasyonTesti(unittest.TestCase):
+    K = '"""Sepet."""\ndef topla(a: int, b: int = 2, *args, kw: str = "x", **kws) -> int:\n    """Toplar."""\n    return a\ndef bol(x: float, y: float) -> float:\n    if y == 0:\n        raise ZeroDivisionError("s")\n    return x / y\nclass Sepet:\n    def ekle(self, fiyat, adet=1):\n        return fiyat * adet\n'
+
+    def c(self, **kw):
+        return cagir("kod_dokumantasyon", **kw)
+
+    def test_docstring_ozet(self):
+        o = self.c(islem="docstring", kod=self.K)
+        self.assertNotIn("topla  (satır", o)
+        for s in ("bol  (satır 5)", "ZeroDivisionError: TODO", "float: TODO", "Sepet.ekle", "adet: TODO açıklama. Varsayılan: 1."):
+            self.assertIn(s, o)
+        z = self.c(islem="ozet", kod=self.K)
+        self.assertIn("*args, kw: str = 'x', **kws", z)
+        self.assertIn("3 tanesinde docstring yok", z)
+        self.assertIn("topla(a=...)", self.c(islem="kullanim_ornegi", kod=self.K))
+        self.assertIn("ayrıştırılamadı", self.c(islem="docstring", kod="def f(:"))
+
+    def test_readme(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "main.py").write_text('"""Giriş."""\n', encoding="utf-8")
+            Path(d, "requirements.txt").write_text("pillow\nrequests\n")
+            self.assertIn("python main.py", self.c(islem="readme", klasor=d))
+            self.assertFalse(Path(d, "README.md").exists())
+            self.assertIn("yazıldı", self.c(islem="readme", klasor=d, yaz=True))
+            self.assertIn("zaten var", self.c(islem="readme", klasor=d, yaz=True))
+            self.assertIn("Giriş.", Path(d, "README.md").read_text(encoding="utf-8"))
+
+
+class NodeAraclariTesti(unittest.TestCase):
+    def c(self, **kw):
+        return cagir("javascript_node_araclari", **kw)
+
+    def test_package_json(self):
+        import tempfile
+
+        o = self.c(islem="package_json", ad="Demo-App", bagimliliklar={"express": "^4.19.2", "dayjs": ""}, gelistirme_bagimliliklari={"eslint": "latest"})
+        j = json.loads(o[o.index("{"):o.rindex("}") + 1])
+        self.assertEqual(j["name"], "demo-app")
+        self.assertEqual(j["dependencies"], {"dayjs": "latest", "express": "^4.19.2"})
+        self.assertEqual(j["type"], "module")
+        self.assertIn("geçersiz", self.c(islem="package_json", ad="x", bagimliliklar={"Bad Pkg": "1"}))
+        self.assertIn("Paket adı", self.c(islem="package_json", ad="bad name"))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("Dosyaya yazıldı", self.c(islem="package_json", ad="x", hedef=d + "/package.json"))
+            self.assertIn("zaten var", self.c(islem="package_json", ad="x", hedef=d + "/package.json"))
+
+    def test_npm_ve_betik(self):
+        self.assertIn("npm install --save-dev eslint", self.c(islem="npm_komut", tur="dev_kur", paket="eslint"))
+        self.assertIn("gerekli", self.c(islem="npm_komut", tur="kaldir"))
+        self.assertIn("geçersiz", self.c(islem="npm_komut", tur="kur", paket="x; rm"))
+        self.assertIn("createServer", self.c(islem="betik", tur="http_sunucu"))
+        self.assertIn("tur şunlardan", self.c(islem="betik", tur="yok"))
+
+    def test_sozdizimi_ve_sablonlar(self):
+        import shutil
+
+        if shutil.which("node") is None:
+            self.skipTest("node yok")
+        self.assertIn("satır 1", self.c(islem="sozdizimi_kontrol", kod="function a( {"))
+        self.assertIn("geçerli", self.c(islem="sozdizimi_kontrol", kod="const x = 1;\nconsole.log(x)"))
+        m = yukle("javascript_node_araclari")
+        for ad, (_a, kod) in m._BETIK.items():
+            with self.subTest(ad):
+                self.assertIn("geçerli", self.c(islem="sozdizimi_kontrol", kod=kod))
+
+
+class WebSitesiTesti(unittest.TestCase):
+    def test_olustur_dogrula(self):
+        import tempfile
+
+        sp = [{"ad": "Ana Sayfa", "baslik": "Hoş geldiniz", "icerik": "# Biz\nMerhaba **dünya** <script>x</script>\n\n- bir\n- [iki](hakkimizda.html)\n\n[kötü](javascript:alert(1))"},
+              {"ad": "Hakkımızda", "icerik": "Metin"}, {"ad": "İletişim", "icerik": "Yaz"}]
+        with tempfile.TemporaryDirectory() as t:
+            d = t + "/site"
+            c = lambda **k: cagir("web_sitesi_olusturma", **k)
+            self.assertIn("3 sayfalı", c(islem="olustur", klasor=d, site_adi="Demo & Ortak", sayfalar=sp, form={"eylem": "https://f.example/x"}, renk="#c0392b"))
+            self.assertEqual(sorted(x.name for x in Path(d).iterdir()), ["hakkimizda.html", "iletisim.html", "index.html", "stil.css"])
+            h = Path(d, "index.html").read_text(encoding="utf-8")
+            self.assertIn("&lt;script&gt;", h)
+            self.assertNotIn("<script>", h)
+            self.assertNotIn('href="javascript', h)
+            self.assertIn('<a href="hakkimizda.html">iki</a>', h)
+            self.assertIn("Demo &amp; Ortak", h)
+            self.assertIn('<form action="https://f.example/x"', Path(d, "iletisim.html").read_text(encoding="utf-8"))
+            self.assertIn("#c0392b", Path(d, "stil.css").read_text(encoding="utf-8"))
+            self.assertIn("zaten var", c(islem="olustur", klasor=d, site_adi="X", sayfalar=sp))
+            self.assertIn("sorunsuz", c(islem="dogrula", klasor=d))
+            Path(d, "hakkimizda.html").write_text(Path(d, "hakkimizda.html").read_text(encoding="utf-8").replace("Metin", '<a href="yok.html">x</a><img src="a.png">'), encoding="utf-8")
+            o = c(islem="dogrula", klasor=d)
+            self.assertIn("kırık bağlantı yok.html", o)
+            self.assertIn("alt metni yok", o)
+            self.assertIn("https://", c(islem="olustur", klasor=t + "/s2", site_adi="X", sayfalar=sp, form={"eylem": "http://x"}))
+            self.assertIn("#rrggbb", c(islem="olustur", klasor=t + "/s3", site_adi="X", sayfalar=sp, renk="red"))
+
+
+class CCppDerlemeTesti(unittest.TestCase):
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        if shutil.which("gcc") is None and shutil.which("clang") is None:
+            self.skipTest("C derleyicisi yok")
+        self._td = tempfile.TemporaryDirectory()
+        self.d = self._td.name
+        Path(self.d, "a.c").write_text('#include <stdio.h>\nint main(void){ int x; printf("%d\\n", 1); return 0; }\n')
+        Path(self.d, "b.c").write_text("int main(){ foo(1) int y = z; }\n")
+        Path(self.d, "m.c").write_text('#include <math.h>\n#include <stdio.h>\nint main(void){ printf("%f\\n", sqrt(2.0)); return 0; }\n')
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def c(self, **kw):
+        return cagir("c_cpp_derleme", **kw)
+
+    def test_derle(self):
+        o = self.c(islem="derle", kaynaklar=[self.d + "/a.c"], uyari=True, standart="c17")
+        self.assertIn("başarılı", o)
+        self.assertIn("unused variable", o)
+        self.assertEqual(sorted(x.name for x in Path(self.d).iterdir()), ["a.c", "b.c", "m.c"])
+        o = self.c(islem="derle", kaynaklar=[self.d + "/b.c"])
+        self.assertIn("BAŞARISIZ", o)
+        self.assertIn("b.c:1", o)
+        out = self.d + "/prog"
+        self.assertIn("program yazıldı", self.c(islem="derle", kaynaklar=[self.d + "/m.c"], olustur=True, cikti=out, kutuphaneler=["m"]))
+        self.assertTrue(Path(out).exists())
+        self.assertIn("zaten var", self.c(islem="derle", kaynaklar=[self.d + "/m.c"], olustur=True, cikti=out))
+        self.assertIn("geçersiz değer", self.c(islem="derle", kaynaklar=[self.d + "/a.c"], include_yollari=["-x"]))
+        self.assertIn("uzantısı", self.c(islem="derle", kaynaklar=[self.d + "/x.txt"]))
+        self.assertIn("uygun olmalı", self.c(islem="derle", kaynaklar=[self.d + "/a.c"], standart="c++17"))
+
+
+class CCppMetinTesti(unittest.TestCase):
+    def c(self, **kw):
+        return cagir("c_cpp_derleme", **kw)
+
+    def test_hata_oku_makefile_cmake(self):
+        o = self.c(islem="hata_oku", metin="main.c:5:3: error: expected ';' before 'int'\nmain.c:7:1: warning: unused variable 'x' [-Wunused-variable]\n/usr/bin/ld: x.o: undefined reference to `foo'")
+        self.assertIn("2 hata, 1 uyarı", o)
+        self.assertIn("main.c:5", o)
+        self.assertIn("bağlayıcı", o)
+        self.assertIn("Noktalı virgül", o)
+        m = self.c(islem="makefile", kaynaklar=["main.c", "util.c"], proje="demo", kutuphaneler=["m"])
+        self.assertIn("NESNELER = main.o util.o", m)
+        self.assertIn("\t$(CC) $(NESNELER) -o $@ $(LDLIBS)", m)
+        k = self.c(islem="cmake", kaynaklar=["src/main.cpp"], proje="demo", standart="c++20", kutuphaneler=["pthread"])
+        self.assertIn("CMAKE_CXX_STANDARD 20", k)
+        self.assertIn("target_link_libraries(demo PRIVATE pthread)", k)
+        self.assertIn("geçersiz", self.c(islem="makefile", kaynaklar=["../x.c"]))
+
+
+class ExcelVbaTesti(unittest.TestCase):
+    def c(self, **kw):
+        return cagir("excel_vba_makro", **kw)
+
+    def test_formul_cevir(self):
+        o = self.c(islem="formul", tur="kosullu_toplam", aralik="B2:B500", kriter="F1")
+        self.assertIn("=SUMIF(B2:B500,F1,C2:C100)", o)
+        self.assertIn("=ETOPLA(B2:B500;F1;C2:C100)", o)
+        self.assertEqual(self.c(islem="cevir", formul='=IF(AND(A1>0,B1<"a,b"),SUMIFS(C:C,A:A,"x"),IFERROR(VLOOKUP(A1,D:E,2,FALSE),0))').splitlines()[0],
+                         'Türkçe Excel yazımı: =EĞER(VE(A1>0;B1<"a,b");ÇOKETOPLA(C:C;A:A;"x");EĞERHATA(DÜŞEYARA(A1;D:E;2;YANLIŞ);0))')
+        self.assertIn("=IF(A1>0,SUM(B1:B3),", self.c(islem="cevir", formul='=EĞER(A1>0;TOPLA(B1:B3);"yok")', yon="tr_en"))
+        self.assertIn("tur şunlardan", self.c(islem="formul", tur="yok"))
+        self.assertIn("Aralık", self.c(islem="formul", tur="yuzde", aralik="abc"))
+
+    def test_makro_ve_kontrol(self):
+        m = yukle("excel_vba_makro")
+        for t in m._MAKROLAR:
+            with self.subTest(t):
+                kod = self.c(islem="makro", tur=t).split("\n\n", 1)[1]
+                self.assertIn("Option Explicit", kod)
+                self.assertEqual(self.c(islem="kontrol", kod=kod).count("kapatılmamış"), 0)
+        self.assertIn('Worksheets("Veri")', self.c(islem="makro", tur="bos_satir_sil", sayfa="Veri"))
+        o = self.c(islem="kontrol", kod='Sub A()\n  On Error Resume Next\n  Range("A1").Select\n  Kill "C:\\x.txt"\n  If x Then\n  For i = 1 To 3\nEnd Sub')
+        for s in ("Option Explicit yok", "On Error Resume Next", "Select/Activate", "sabit dosya yolu", "Kill", "If bloğu kapatılmamış", "For bloğu kapatılmamış"):
+            self.assertIn(s, o)
 
 
 class YukleyiciTesti(unittest.TestCase):
