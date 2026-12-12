@@ -24,9 +24,11 @@ DATA_DIRS = [
     ("jarvis/ui/hud", "jarvis/ui/hud"),  # arayüz (html/js/css/ses efektleri)
     ("jarvis/ui/phone", "jarvis/ui/phone"),  # telefon arayüzü
     ("jarvis/prompts", "jarvis/prompts"),  # karakter talimatları
+    ("jarvis/eklentiler", "jarvis/eklentiler"),  # paketle gelen eklentiler (.py olarak okunur)
 ]
 HIDDEN = ["clr", "segno", "pypdfium2", "webview.platforms.winforms", "webview.platforms.edgechromium",
-          "faster_whisper", "ctranslate2", "tokenizers", "onnxruntime", "av"]  # arkada dinleme (yerel Whisper); kurulu değilse atlanır
+          "faster_whisper", "ctranslate2", "tokenizers", "onnxruntime", "av",
+          "win32com", "win32com.client", "pythoncom", "pywintypes"]  # faster_whisper..av: arkada dinleme; win32com..: AutoCAD COM. Kurulu değilse atlanır
 
 
 def main() -> int:
