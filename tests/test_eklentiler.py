@@ -15,7 +15,7 @@ ADLAR = ["elektrik_tesisat_hesabi", "aydinlatma_hesabi", "klima_havalandirma_hes
          "yay_hesabi", "kayis_kasnak_zincir", "hidrolik_pnomatik", "yorulma_omur_analizi", "titresim_dengeleme",
          "sonlu_eleman_on_analiz", "cnc_gcode_uretici", "talasli_imalat_zaman_maliyet", "uretim_planlama", "kalite_kontrol_spc",
          "malzeme_secimi", "motor_vfd_secimi", "plc_ladder_kod", "arduino_esp32_proje", "sensor_secimi_kalibrasyon",
-         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma", "birim_fiyat_analizi", "hakedis_hazirlama", "is_programi_gantt", "yedekleme_senkron", "arsiv_islemleri", "pdf_islemleri", "ocr_metin_cikarma", "gorsel_duzenleme", "ses_video_donusturme", "hatirlatici_ajanda", "sistem_bakim_temizlik", "ag_tanilama", "yazilim_kurulum_guncelleme", "parola_guvenlik", "git_github_yardimcisi"]
+         "bakim_ariza_teshis", "periyodik_bakim_plani", "is_guvenligi_risk_analizi", "dxf_cizim_olusturma", "dxf_okuma_metraj", "teknik_resim_okuma", "model_3b_uretici", "uc_boyutlu_baski_hazirlik", "pdf_cizim_okuma", "metraj_kesif_cikarma", "birim_fiyat_analizi", "hakedis_hazirlama", "is_programi_gantt", "yedekleme_senkron", "arsiv_islemleri", "pdf_islemleri", "ocr_metin_cikarma", "gorsel_duzenleme", "ses_video_donusturme", "hatirlatici_ajanda", "sistem_bakim_temizlik", "ag_tanilama", "yazilim_kurulum_guncelleme", "parola_guvenlik", "git_github_yardimcisi", "sql_veritabani", "api_istemcisi", "regex_metin_isleme", "kod_inceleme_hata_ayikla", "test_yazma"]
 _CACHE = {}
 
 
@@ -2151,6 +2151,155 @@ class ParolaGuvenlikTesti(unittest.TestCase):
         self.assertIn("12345", o.replace(".", ""))
         self.assertTrue(all("/range/" in u and sha[5:] not in u and not u.endswith("password") for u in istekler))
         self.assertTrue(any(sha[:5] in u for u in istekler))
+
+
+class SqlVeritabaniTesti(unittest.TestCase):
+    def test_akis(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            db, cs = d + "/t.db", d + "/f.csv"
+            Path(cs).write_text("Ürün Adı;Fiyat;Adet\nBoru;12,5;3\nVana;40;2\n", encoding="utf-8")
+            c = lambda **k: cagir("sql_veritabani", veritabani=db, **k)
+            self.assertIn("bulunamadı", c(islem="sema"))
+            self.assertIn("olusturma", c(islem="tablo_olustur", tablo="m", sutunlar="ad TEXT"))
+            self.assertIn("oluşturuldu", c(islem="tablo_olustur", tablo="m", sutunlar="ad TEXT, fiyat REAL", olusturma=True))
+            self.assertIn("Önizleme", c(islem="calistir", sql="INSERT INTO m VALUES (?,?)", parametreler=["D", 5.5]))
+            self.assertIn("0 satır", c(islem="sorgu", sql="SELECT * FROM m"))
+            self.assertIn("1 satır etkilendi", c(islem="calistir", sql="INSERT INTO m VALUES (?,?)", parametreler=["D", 5.5], onay=True))
+            self.assertIn("yedeğini", c(islem="calistir", sql="DELETE FROM m"))
+            self.assertIn("yalnız SELECT", c(islem="sorgu", sql="DELETE FROM m"))
+            self.assertIn("tek bir SQL", c(islem="sorgu", sql="SELECT 1; DROP TABLE m"))
+            self.assertIn("2 satır", c(islem="csv_ice_aktar", tablo="urun", csv=cs))
+            o = c(islem="sorgu", sql="SELECT * FROM urun WHERE Adet>?", parametreler=[2])
+            self.assertIn("Boru ; 12,5 ; 3", o)
+            self.assertNotIn("Vana", o)
+            self.assertIn("2 tablo", c(islem="sema"))
+            self.assertIn("2 satır CSV", c(islem="csv_disa_aktar", tablo="urun", csv=d + "/o.csv"))
+            self.assertIn("zaten var", c(islem="csv_disa_aktar", tablo="urun", csv=d + "/o.csv"))
+            self.assertIn("Veritabanı hatası", c(islem="sorgu", sql="SELECT * FROM yok"))
+
+
+class ApiIstemcisiTesti(unittest.TestCase):
+    def test_istek(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(s, *a):
+                pass
+
+            def _r(s):
+                n = int(s.headers.get("Content-Length", 0))
+                b = json.dumps({"yontem": s.command, "yol": s.path, "auth": s.headers.get("Authorization"), "icerik": s.rfile.read(n).decode() if n else None}).encode()
+                s.send_response(404 if s.path.startswith("/yok") else 200)
+                s.send_header("Content-Type", "application/json")
+                s.send_header("Content-Length", str(len(b)))
+                s.end_headers()
+                if s.command != "HEAD":
+                    s.wfile.write(b)
+
+            do_GET = do_POST = do_HEAD = _r
+
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        u = f"http://127.0.0.1:{srv.server_port}"
+        try:
+            c = lambda **k: cagir("api_istemcisi", **k)
+            o = c(islem="istek", url=u + "/a", sorgu={"x": "1 2"}, yetki="GIZLI")
+            self.assertIn("HTTP 200", o)
+            self.assertIn("/a?x=1+2", o)
+            self.assertIn(u.replace("http://", ""), o)
+            self.assertEqual(c(islem="istek", url=u, yetki="k:p", yetki_turu="basic", alan="auth").splitlines()[-1], "Basic azpw")
+            self.assertIn("Önizleme", c(islem="istek", url=u, yontem="POST", govde={"a": 1}))
+            self.assertIn('"a": 1', c(islem="istek", url=u, yontem="POST", govde={"a": 1}, onay=True, alan="icerik"))
+            self.assertIn("adres bulunamadı", c(islem="istek", url=u + "/yok"))
+            self.assertIn("Alan seçilemedi", c(islem="istek", url=u, alan="yoktur"))
+            self.assertIn("HEAD", c(islem="istek", url=u, yontem="HEAD"))
+        finally:
+            srv.shutdown()
+        self.assertIn("http ve https", cagir("api_istemcisi", islem="istek", url="file:///etc/passwd"))
+        self.assertIn("Yöntem", cagir("api_istemcisi", islem="istek", url="http://x.y", yontem="TRACE"))
+        self.assertIn("geçersiz", cagir("api_istemcisi", islem="istek", url="http://x.y", basliklar={"X\nY": "1"}))
+        self.assertIn("satır 1", cagir("api_istemcisi", islem="bicimlendir", metin="{'a':1}"))
+        self.assertEqual(cagir("api_istemcisi", islem="bicimlendir", metin='{"a":{"b":[1,2]}}', alan="a.b.1"), "2")
+
+
+class RegexMetinTesti(unittest.TestCase):
+    def c(self, **kw):
+        return cagir("regex_metin_isleme", **kw)
+
+    def test_islemler(self):
+        self.assertIn("2 eşleşme", self.c(islem="test", desen=r"(?P<g>\d{2})\.(\d{2})", metin="a 25.12 b 01.02 ve 7.8"))
+        self.assertIn("g=25", self.c(islem="test", desen=r"(?P<g>\d{2})\.(\d{2})", metin="25.12"))
+        self.assertIn("2026-12-25", self.c(islem="degistir", desen=r"(\d{2})\.(\d{2})\.(\d{4})", yerine=r"\3-\2-\1", metin="25.12.2026"))
+        self.assertIn("hatalı", self.c(islem="degistir", desen="(a)", yerine=r"\5", metin="a"))
+        self.assertIn("iç içe", self.c(islem="test", desen="(a+)+$", metin="aaa"))
+        self.assertIn("Desen hatalı", self.c(islem="test", desen="(", metin="x"))
+        self.assertIn("Bayrak", self.c(islem="test", desen="a", metin="A", bayrak="z"))
+        self.assertIn("1 eşleşme", self.c(islem="test", desen="a", metin="A", bayrak="i"))
+        self.assertIn("saat:", self.c(islem="uret", ornek="14:30"))
+        self.assertIn("3 parça", self.c(islem="bol", desen=r"\s*,\s*", metin="a , b,c"))
+
+    def test_donustur(self):
+        m = "IŞIK iyi\nİzmir\nİzmir"
+        self.assertEqual(self.c(islem="donustur", tur="kucuk", metin=m), "ışık iyi\nizmir\nizmir")
+        self.assertEqual(self.c(islem="donustur", tur="buyuk", metin="iyi ışık"), "İYİ IŞIK")
+        self.assertEqual(self.c(islem="donustur", tur="tekrar_sil", metin=m), "IŞIK iyi\nİzmir")
+        self.assertEqual(self.c(islem="donustur", tur="ascii", metin="çğıöşü"), "cgiosu")
+        self.assertEqual(self.c(islem="donustur", tur="satir_numarala", metin="a\nb"), "1. a\n2. b")
+
+
+class KodIncelemeTesti(unittest.TestCase):
+    def c(self, **kw):
+        return cagir("kod_inceleme_hata_ayikla", **kw)
+
+    def test_hata_izi(self):
+        iz = 'Traceback (most recent call last):\n  File "/u/main.py", line 7, in run\n    x = d["a"]\n  File "/usr/lib/python3/site-packages/f.py", line 3, in z\n    pass\nKeyError: \'a\''
+        o = self.c(islem="hata_izi", iz=iz)
+        self.assertIn("main.py satır 7", o)
+        self.assertIn("Sözlükte", o)
+        self.assertIn("a.js satır 10", self.c(islem="hata_izi", iz="TypeError: Cannot read properties of undefined\n at f (/app/a.js:10:5)"))
+        self.assertIn("Main.java satır 42", self.c(islem="hata_izi", iz="java.lang.NullPointerException\n\tat com.a.Main.run(Main.java:42)"))
+        self.assertIn("bilgi tabanımda yok", self.c(islem="hata_izi", iz="zort zort"))
+
+    def test_kod_tara(self):
+        o = self.c(islem="kod_tara", kod="import os\ndef f(a, b=[]):\n    try:\n        pass\n    except:\n        pass\n    if a == None:\n        return yok\n    eval(a)\n")
+        for s in ("değiştirilebilir", "çıplak", "is None", "eval()", "'os'", "'yok'"):
+            self.assertIn(s, o)
+        self.assertIn("Sözdizimi hatası: satır 1", self.c(islem="kod_tara", kod="def f(:\n  pass"))
+        self.assertIn("tuzak bulunamadı", self.c(islem="kod_tara", kod="import json\nprint(json.dumps(1))\n"))
+        self.assertIn("kapanmamış '{'", self.c(islem="kod_tara", kod="function a(){ if(x){ return 1 }", dil="js"))
+        self.assertIn("1 satır eklendi, 1 satır silindi", self.c(islem="karsilastir", kod="a\nb", kod2="a\nc"))
+
+
+class TestYazmaTesti(unittest.TestCase):
+    def c(self, **kw):
+        return cagir("test_yazma", **kw)
+
+    def test_taslak_gecerli_python(self):
+        import ast
+
+        k = "def topla(a: int, b: int = 2):\n    if a < 0:\n        raise ValueError('x')\n    return a + b\nclass S:\n    def __init__(self, ad): pass\n    def ekle(self, f, adet=1): return f\n"
+        o = self.c(islem="taslak", kod=k, modul="m")
+        ast.parse(o.split("\n", 1)[1])
+        for s in ("def test_topla", "pytest.raises(ValueError)", "def obj():", "def test_S_ekle", "from m import"):
+            self.assertIn(s, o)
+        self.assertIn("ayrıştırılamadı", self.c(islem="taslak", kod="def f(:"))
+
+    def test_sinir_ve_veri(self):
+        o = self.c(islem="sinir_durumlar", tur="int", en_kucuk=1, en_buyuk=10)
+        self.assertIn("alt sınırın hemen altı (0)", o)
+        self.assertIn("üst sınırın hemen üstü (11)", o)
+        self.assertIn("geçerli tipik adres", self.c(islem="sinir_durumlar", tur="email"))
+        s = {"ad": "ad", "eposta": "eposta", "yas": "tam_sayi", "d": "secim:a|b"}
+        a = self.c(islem="ornek_veri", sema=s, adet=3)
+        self.assertEqual(a, self.c(islem="ornek_veri", sema=s, adet=3))
+        self.assertNotEqual(a, self.c(islem="ornek_veri", sema=s, adet=3, tohum=2))
+        self.assertEqual(len(a.split("\n")), 5)
+        self.assertIn("@example.com", a)
+        self.assertIn('"ad"', self.c(islem="ornek_veri", sema={"ad": "ad"}, adet=1, bicim="json"))
+        self.assertIn("tür geçersiz", self.c(islem="ornek_veri", sema={"a": "zz"}))
 
 
 class YukleyiciTesti(unittest.TestCase):
