@@ -219,11 +219,11 @@ Durumlar: `BOŞ`, `ALINDI (etiket)`, `BİTTİ`.
 | S083 | regex_metin_isleme | Regex üretme ve test, toplu metin dönüştürme | BİTTİ |
 | S084 | kod_inceleme_hata_ayiklama | Hata izi okuma, olası neden, düzeltme önerisi | BİTTİ |
 | S085 | test_yazma | pytest taslağı, sınır durum listesi, örnek veri üretimi | BİTTİ |
-| S086 | kod_dokumantasyon | Docstring, README, işlev özeti, kullanım örnekleri | BOŞ |
-| S087 | javascript_node_araclari | Node betiği, npm komutları, paket.json oluşturma | BOŞ |
-| S088 | web_sitesi_olusturma | Çok sayfalı statik site, form, stil, yerel önizleme | BOŞ |
-| S089 | c_cpp_derleme | Derleme, hata okuma, Makefile/CMake taslağı | BOŞ |
-| S090 | excel_vba_makro | VBA makro yazma, formül önerisi, otomasyon betiği | BOŞ |
+| S086 | kod_dokumantasyon | Docstring, README, işlev özeti, kullanım örnekleri | ALINDI (Claude-3) |
+| S087 | javascript_node_araclari | Node betiği, npm komutları, paket.json oluşturma | ALINDI (Claude-3) |
+| S088 | web_sitesi_olusturma | Çok sayfalı statik site, form, stil, yerel önizleme | ALINDI (Claude-3) |
+| S089 | c_cpp_derleme | Derleme, hata okuma, Makefile/CMake taslağı | ALINDI (Claude-3) |
+| S090 | excel_vba_makro | VBA makro yazma, formül önerisi, otomasyon betiği | ALINDI (Claude-3) |
 | S091 | veri_analizi_pandas | CSV/Excel özet, temizleme, gruplama, korelasyon | BOŞ |
 | S092 | grafik_gorsellestirme | Çizgi/çubuk/dağılım grafiği üretip PNG kaydetme | BOŞ |
 | S093 | istatistik_hesaplari | Ortalama, sapma, güven aralığı, regresyon, hipotez testi | BOŞ |
