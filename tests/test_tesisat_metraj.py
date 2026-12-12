@@ -483,6 +483,151 @@ class MalzemeListesiTesti(unittest.TestCase):
         self.assertIn("Te (redüksiyonlu) (tahmini)", ic)
 
 
+def dikdortgen(katman, x0, y0, x1, y1):
+    return poli(katman, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], kapali=True)
+
+
+def iki_plan(cerceveli=True):
+    """İki plan (mm): A x 0-30 m, B x 42-72 m. Pis su borusu A'da, temiz su B'de. A'nın başlığı iki plan arasındaki boşlukta, B'ye daha yakın."""
+    v = []
+    for x0 in (0, 42000):
+        v += [dikdortgen("MIMARI", x0, 0, x0 + 30000, 20000)]
+    v += [cizgi("M-PISSU", 2000, 2000, 20000, 2000), cizgi("M-TEMIZ SU", 44000, 2000, 60000, 2000)]
+    v += [yazi("YAZI", 39000, -500, "ZEMİN KAT PLANI - ÖLÇEK : 1/50"), yazi("YAZI", 79000, -500, "1. KAT PLANI - ÖLÇEK : 1/50"),
+          yazi("YAZI", 100, 100, "PLAN PROJE VE YATIRIM MÜDÜRLÜĞÜ")]
+    if cerceveli:
+        v += [dikdortgen("hanne_antet2", -1000, -1000, 40000, 22000), dikdortgen("hanne_antet2", 40000, -1000, 80000, 22000)]
+    return v
+
+
+class BolgeTesti(unittest.TestCase):
+    def setUp(self):
+        self.m = yukle()
+        self.t = tempfile.TemporaryDirectory()
+        self.tp = Path(self.t.name)
+        self.m.CIKTI = self.tp / "metraj"
+        self.m.KURAL_DOSYASI = self.tp / "kurallar.json"
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def _d(self, v, ins=4):
+        f = self.tp / "sayfa.dxf"
+        f.write_text(dxf(v, ins), "utf-8")
+        return str(f)
+
+    def _kayit(self, v):
+        return self.m.dxf_oku(dxf(v, 4))["kayitlar"]
+
+    def test_cerceve_basligi_kendi_planina_baglar(self):
+        b = self.m.bolgeleri_bul(self._kayit(iki_plan()), 0.001)
+        adlar = {x["ad"]: x["pencere"][0] for x in b}
+        self.assertEqual(set(adlar), {"ZEMİN KAT PLANI", "1. KAT PLANI"})
+        self.assertLess(adlar["ZEMİN KAT PLANI"], adlar["1. KAT PLANI"])  # boşlukta B'ye yakın durmasına rağmen A'nın adı
+        self.assertTrue(all(x["tur"] == "plan" for x in b))
+
+    def test_cerceve_yoksa_belirsiz_baslik_yanlis_plana_baglanmaz(self):
+        b = self.m.bolgeleri_bul(self._kayit(iki_plan(cerceveli=False)), 0.001)
+        self.assertEqual(len(b), 2)
+        ad = {x["pencere"][0] < 36000: x["ad"] for x in b}
+        self.assertTrue(ad[True].startswith("Başlıksız"), ad)  # A'nın başlığı iki plan arasında: eşleşme belirsiz, yanlış ad verilmez
+        self.assertEqual(ad[False], "1. KAT PLANI")  # B'nin başlığı açıkça B'nin yanında
+
+    def test_kurum_adi_baslik_sayilmaz(self):
+        self.assertEqual(self.m._baslik_turu("PLAN PROJE VE YATIRIM İNŞAAT MÜDÜRLÜĞÜ"), "")
+        self.assertEqual(self.m._baslik_turu("PLAN"), "")
+        self.assertEqual(self.m._baslik_turu("KAT PLANLARI"), "")
+        self.assertEqual(self.m._baslik_turu("BODRUM KAT PLANI - ÖLÇEK : 1/50"), "plan")
+        self.assertEqual(self.m._baslik_turu("SIHHİ TESİSAT KOLON ŞEMASI"), "kolon")
+        self.assertEqual(self.m._baslik_turu("LAVABO DETAYI 1/20"), "detay")
+
+    def test_bolgeler_islemi(self):
+        r = self.m.run({"islem": "bolgeler", "dosya_yolu": self._d(iki_plan())})
+        self.assertIn("2 bölge", r)
+        self.assertIn("ZEMİN KAT PLANI [plan]", r)
+        self.assertTrue(self.m.run({"islem": "bolgeler", "dosya_yolu": self._d(iki_plan(), ins=0)}).startswith("Yapılamadı"))
+
+    def test_bolge_secimi_ve_kat_dokumu(self):
+        d = self._d(iki_plan())
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": d, "bolge": "zemin"})
+        self.assertIn("Pis su borusu", r)
+        self.assertNotIn("Temiz su", r)
+        self.assertIn("toplam 18,0 m", r)
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": d, "bolge": "planlar"})
+        self.assertIn("toplam 34,0 m", r)
+        import re
+        import zipfile
+
+        yol = Path(re.search(r"Excel: (\S+\.xlsx)", r).group(1))
+        with zipfile.ZipFile(yol) as z:
+            wb = z.read("xl/workbook.xml").decode("utf-8")
+            kat = z.read("xl/worksheets/sheet5.xml").decode("utf-8")
+        self.assertIn("Bölgelere göre boru", wb)
+        self.assertIn("ZEMİN KAT PLANI", kat)
+        self.assertIn("1. KAT PLANI", kat)
+        self.assertIn("<v>18</v>", kat.replace(".0<", "<"))  # pis su A'da 18 m
+
+    def test_bolge_verilmezse_uyarir(self):
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(iki_plan())})
+        self.assertIn("2 ayrı bölge", r)
+        self.assertIn("BİRLİKTE sayıldı", r)
+        self.assertIn("toplam 34,0 m", r)
+
+    def test_bolge_adi_yanlissa_listeler(self):
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(iki_plan()), "bolge": "çatı"})
+        self.assertTrue(r.startswith("Yapılamadı"))
+        self.assertIn("ZEMİN KAT PLANI", r)
+
+    def test_tek_plan_icin_uyari_yok(self):
+        v = [dikdortgen("MIMARI", 0, 0, 30000, 20000), cizgi("M-PISSU-DN100", 2000, 2000, 20000, 2000)]
+        self.assertNotIn("ayrı bölge", self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)}))
+
+    def test_varsayilan_cap(self):
+        v = [cizgi("M-SICAK SU", 0, 0, 10000, 0), cizgi("M-TEMIZ SU", 0, 1000, 5000, 1000)]
+        d = self._d(v)
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": d})
+        self.assertIn("çap belirtilmemiş", r)
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": d, "varsayilan_cap": "sıcak=DN20; temiz=DN25"})
+        self.assertIn("Sıcak su borusu DN20: 10,0 m", r)
+        self.assertIn("Temiz su borusu DN25: 5,0 m", r)
+        self.assertNotIn("belirtilmemiş m", r)
+        import re
+        import zipfile
+
+        yol = Path(re.search(r"Excel: (\S+\.xlsx)", r).group(1))
+        with zipfile.ZipFile(yol) as z:
+            self.assertIn("VARSAYILAN kabul edildi", z.read("xl/worksheets/sheet1.xml").decode("utf-8"))
+
+    def test_yazi_sistem_ipucu(self):
+        v = [cizgi("M-TEMIZ SU", 0, 0, 5000, 0), cizgi("M-PISSU", 0, 600, 5000, 600), yazi("Y", 2500, 300, "PVC BORU _ Ø100")]
+        r = self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)})
+        self.assertIn("Pis su borusu Ø100: 5,0 m", r)  # PVC yazısı pis suya gider
+        self.assertNotIn("Temiz su borusu Ø100", r)
+        self.assertEqual(self.m.yazi_sistemi("0", "PVC BORU _ Ø70", self.m.kurallari_yukle()), "Pis su borusu")
+        self.assertEqual(self.m.yazi_sistemi("t-pissu", "Ø100", self.m.kurallari_yukle()), "Pis su borusu")
+        self.assertEqual(self.m.yazi_sistemi("0", "Ø20", self.m.kurallari_yukle()), "")
+
+    def test_supheli_cap_isaretlenir(self):
+        self.assertTrue(self.m._supheli("Temiz su borusu", "Ø200"))
+        self.assertTrue(self.m._supheli("Pis su borusu", "Ø32"))
+        self.assertFalse(self.m._supheli("Pis su borusu", "Ø100"))
+        self.assertFalse(self.m._supheli("Temiz su borusu", "çap belirtilmemiş"))
+        v = [cizgi("M-TEMIZ SU-DN150", 0, 0, 5000, 0)]
+        self.assertIn("Şüpheli çaplar", self.m.run({"islem": "malzeme_listesi", "dosya_yolu": self._d(v)}))
+
+    def test_gercek_katman_takma_adlari(self):
+        kr = self.m.kurallari_yukle()
+        s = lambda k: (self.m.siniflandir(k, "", "uzunluk", kr) or {}).get("kalem")  # noqa: E731
+        self.assertEqual(s("t-sicak"), "Sıcak su borusu")
+        self.assertEqual(s("SOĞUKSU"), "Temiz su borusu")
+        self.assertEqual(s("TEMIZ"), "Temiz su borusu")
+        self.assertEqual(s("t-pissu"), "Pis su borusu")
+        self.assertEqual(s("TS.PPRC-GALVANİZ SOĞUK SU BORUSU"), "Temiz su borusu")
+        self.assertEqual(s("boru"), "Boru (sistemi belirsiz)")
+        for yok in ("mimari_altlık", "TEFRIS", "ST1", "hanne_antet2", "SICAKLIK"):
+            self.assertIsNone(s(yok), yok)
+
+
 class SahteAutoCadTesti(unittest.TestCase):
     """win32com yerine sahte nesneler: AutoCAD yolu, salt okuma, sınır ve hata durumları."""
 
