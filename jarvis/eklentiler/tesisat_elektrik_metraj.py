@@ -13,6 +13,8 @@ import json
 import math
 import os
 import re
+import shutil as _sh
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -29,7 +31,7 @@ PLUGIN = {
         "islem=metraj: katman/blok adlarına göre sınıflar; boruyu çapa (DN32, Ø20, 1/2\"), kabloyu kesite (3x2,5), tavayı genişliğe göre ayırır; boruda tahmini dirsek sayar; blokları (vana, armatür, priz, pano...) adet sayar; "
         "sonucu özetler ve CSV dosyası olarak kaydeder (Excel'de açılır). disiplin=mekanik, elektrik ya da hepsi. fire_yuzde verilirse uzunluklara fire eklenir. "
         "islem=malzeme_listesi: MEKANİK ODA için malzeme listesi (Excel .xlsx). Boru çapını katman adından, çizimdeki çap yazılarından (DN25, Ø20, 3/4\") ve aynı hat boyunca komşu parçalardan okur; her sistem ve çap için kaç metre boru olduğunu, tahmini fittings'i (dirsek 90/45, te, redüksiyon, çapraz) ve blokları (vana, pompa...) çıkarır. Blok adına güvenmez: boru üzerindeki blok o borunun çapını alır, sınıflanamayan bloklar 'Bloklar (kontrol)' sayfasında gösterilir. Kullanıcı AutoCAD'de mekanik odayı seçip istemelidir (yoksa tüm çizim); DXF için pencere verilebilir. "
-        "islem=proje_listesi: KULLANICI PROJEYİ (zip, klasör ya da DXF) VERİNCE bunu kullan: dosya_yolu'ndaki tüm DXF'leri okur, sayfada plan+detay varsa yalnız planları sayar, her dosya için ayrıntılı Excel ve hepsini toplayan tek birleşik malzeme listesi (Excel) üretir. DWG/RAR okunamaz (DXF/zip iste). "
+        "islem=proje_listesi: KULLANICI PROJEYİ (zip, klasör ya da DXF) VERİNCE bunu kullan: dosya_yolu'ndaki tüm DXF'leri okur, sayfada plan+detay varsa yalnız planları sayar, her dosya için ayrıntılı Excel ve hepsini toplayan tek birleşik malzeme listesi (Excel) üretir. DWG için ODA File Converter, RAR/7z için 7-Zip kuruluysa kendisi çevirir/açar; yoksa DXF ya da zip iste. "
         "islem=bolgeler: aynı çizim sayfasındaki kat planlarını, kolon şemalarını ve detayları başlıklarından ayırıp listeler (bir sayfada hepsi bir arada olabilir; plan, şema ve detay üst üste sayılmasın diye malzeme_listesi'ne bolge ver). "
         "islem=katmanlar: katmanları, eleman sayılarını ve hangi kalemde sayıldıklarını gösterir (sınıflanamayanları da; metrajdan önce bununla kontrol et). "
         "islem=kurallar: geçerli sınıflama kuralları. islem=kural_ekle: kullanıcının katman adına göre yeni kural (anahtar, disiplin, kalem, olcu=uzunluk/adet, cap=boru/kablo/tava/kanal). islem=kural_sifirla: kullanıcı kurallarını sil (onay penceresiyle). "
@@ -1361,60 +1363,142 @@ def malzeme_listesi(p: dict) -> str:
 # ---- proje: zip / klasör / tek dosya -> tek birleşik malzeme listesi --------------------------------------
 MAX_DOSYA = 60
 MAX_ACILMIS = 400 * 1024 * 1024
-_DESTEK_YOK = (".dwg", ".rar", ".7z", ".pdf", ".dwf")
+_DESTEK_YOK = (".pdf", ".dwf")
+
+
+def _arac_bul(adlar: list[str], ek_yollar: list[str]) -> str | None:
+    """PATH'te ya da bilinen Windows kurulum klasörlerinde bir programı arar."""
+    for a in adlar:
+        yol = _sh.which(a)
+        if yol:
+            return yol
+    for y in ek_yollar:
+        for g in sorted(Path(y).parent.glob(Path(y).name)) if "*" in y else [Path(y)]:
+            if g.is_file():
+                return str(g)
+    return None
+
+
+def _oda_bul() -> str | None:
+    pf = [os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")]
+    return os.environ.get("ODA_CONVERTER") if os.environ.get("ODA_CONVERTER") and Path(os.environ["ODA_CONVERTER"]).is_file() else _arac_bul(
+        ["ODAFileConverter", "ODAFileConverter.exe"], [str(Path(x) / "ODA" / "ODAFileConverter*" / "ODAFileConverter.exe") for x in pf])
+
+
+def _arsiv_bul() -> str | None:
+    pf = [os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")]
+    return _arac_bul(["7z", "7za", "7zz", "unrar", "UnRAR.exe"], [str(Path(x) / "7-Zip" / "7z.exe") for x in pf] + [str(Path(x) / "WinRAR" / "UnRAR.exe") for x in pf])
+
+
+def _arsiv_ac(yol: Path, hedef: Path) -> None:
+    arac = _arsiv_bul()
+    if not arac:
+        raise _Hata(f"{yol.suffix} açmak için 7-Zip (ya da WinRAR) gerekli, bulunamadı. 7-Zip kur ya da dosyayı zip yap.")
+    ad = Path(arac).name.lower()
+    komut = [arac, "x", "-y", str(yol), f"-o{hedef}"] if ad.startswith("7z") else [arac, "x", "-y", str(yol), str(hedef) + os.sep]
+    try:
+        r = subprocess.run(komut, capture_output=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        raise _Hata("Arşiv açılamadı (süre aşıldı ya da program çalışmadı).")
+    if r.returncode != 0:
+        raise _Hata("Arşiv açılamadı (şifreli ya da bozuk olabilir).")
+
+
+def _dwg_cevir(dwgler: list[Path], hedef: Path) -> tuple[list[Path], list[str]]:
+    """DWG'leri ODA File Converter ile ASCII DXF'e çevirir. (çıkan dxf'ler, çevrilemeyenler)"""
+    if not dwgler:
+        return [], []
+    oda = _oda_bul()
+    if not oda:
+        return [], [f"{d.name} (DWG: ODA File Converter kurulu değil)" for d in dwgler]
+    girdi = hedef / "dwg_girdi"
+    cikti = hedef / "dwg_cikti"
+    girdi.mkdir(parents=True, exist_ok=True)
+    cikti.mkdir(parents=True, exist_ok=True)
+    for i, d in enumerate(dwgler):
+        _sh.copyfile(d, girdi / f"{i:03d}-{d.name}")
+    try:
+        subprocess.run([oda, str(girdi), str(cikti), "ACAD2018", "DXF", "0", "1", "*.DWG"], capture_output=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        return [], [f"{d.name} (DWG çevrilemedi)" for d in dwgler]
+    uretilen = sorted(cikti.glob("*.dxf")) + sorted(cikti.glob("*.DXF"))
+    bulunan = {re.sub(r"^\d{3}-", "", x.stem).lower() for x in uretilen}
+    yok = [f"{d.name} (DWG çevrilemedi)" for d in dwgler if d.stem.lower() not in bulunan]
+    return uretilen, yok
 
 
 def _proje_dosyalari(yol: str) -> tuple[list[Path], list[str], Path | None]:
     """DXF dosyalarını bulur. zip ise güvenli şekilde geçici klasöre açar. (dosyalar, atlananlar, geçici klasör)"""
-    import shutil
-    import zipfile
     f = Path(str(yol or "").strip())
     if not str(yol or "").strip():
         raise _Hata("dosya_yolu gerekli (klasör, .zip ya da .dxf).")
     if not f.exists():
         raise _Hata(f"Bulunamadı: {f}.")
     atlanan: list[str] = []
-    gecici: Path | None = None
-    if f.is_file() and f.suffix.lower() == ".dxf":
-        return [f], atlanan, None
-    if f.is_file() and f.suffix.lower() == ".zip":
-        gecici = CIKTI / f"_proje-{datetime.now():%Y%m%d-%H%M%S}"
-        gecici.mkdir(parents=True, exist_ok=True)
-        try:
-            with zipfile.ZipFile(f) as z:
-                toplam = 0
-                for i in z.infolist():
-                    if i.is_dir():
-                        continue
-                    ad = Path(i.filename.replace("\\", "/")).name
-                    if not ad or ".." in i.filename.replace("\\", "/").split("/"):
-                        continue
-                    if ad.lower().endswith(".dxf"):
-                        toplam += i.file_size
-                        if toplam > MAX_ACILMIS or i.file_size > MAX_BAYT:
-                            atlanan.append(f"{ad} (çok büyük)")
-                            continue
-                        hedef = gecici / f"{len(list(gecici.iterdir())):03d}-{ad}"
-                        with z.open(i) as kaynak, open(hedef, "wb") as cikti:
-                            shutil.copyfileobj(kaynak, cikti, 1024 * 1024)
-                    elif ad.lower().endswith(_DESTEK_YOK):
-                        atlanan.append(f"{ad} (bu biçim okunamıyor)")
-        except zipfile.BadZipFile:
-            raise _Hata("Zip dosyası bozuk.")
-        dosyalar = sorted(gecici.glob("*.dxf"))
-    elif f.is_dir():
-        dosyalar = sorted(x for x in f.rglob("*") if x.is_file() and x.suffix.lower() == ".dxf")
-        atlanan += [f"{x.name} (bu biçim okunamıyor)" for x in sorted(f.rglob("*")) if x.is_file() and x.suffix.lower() in _DESTEK_YOK][:40]
-    elif f.suffix.lower() in _DESTEK_YOK:
-        raise _Hata(f"{f.suffix} okunamaz. RAR/7z ise önce zip yap ya da klasöre aç; DWG ise AutoCAD'de DXF olarak kaydet (ya da AutoCAD'de aç ve kaynak=autocad kullan).")
-    else:
-        raise _Hata("Klasör, .zip ya da .dxf ver.")
+    gecici = CIKTI / f"_proje-{datetime.now():%Y%m%d-%H%M%S}"
+    try:
+        dxfler, dwgler = _proje_topla(f, gecici, atlanan)
+        if dwgler:
+            gecici.mkdir(parents=True, exist_ok=True)
+            uretilen, yok = _dwg_cevir(dwgler, gecici)
+            dxfler += uretilen
+            atlanan += yok
+    except BaseException:
+        _sh.rmtree(gecici, ignore_errors=True)
+        raise
+    if not gecici.exists():
+        gecici = None
+    dosyalar = sorted(dxfler)
     if not dosyalar:
-        raise _Hata("DXF bulunamadı." + (" Atlananlar: " + ", ".join(atlanan[:8]) + ". DWG'leri AutoCAD'de DXF olarak kaydet." if atlanan else ""))
+        if gecici is not None:
+            _sh.rmtree(gecici, ignore_errors=True)
+        raise _Hata("DXF bulunamadı." + (" Atlananlar: " + ", ".join(atlanan[:8]) + "." if atlanan else ""))
     if len(dosyalar) > MAX_DOSYA:
         atlanan += [f"{x.name} (ilk {MAX_DOSYA} dosyadan sonrası)" for x in dosyalar[MAX_DOSYA:]]
         dosyalar = dosyalar[:MAX_DOSYA]
     return dosyalar, atlanan, gecici
+
+
+def _proje_topla(f: Path, gecici: Path, atlanan: list[str]) -> tuple[list[Path], list[Path]]:
+    """f: .dxf, .dwg, .zip, .rar/.7z ya da klasör. (dxf listesi, dwg listesi) döner."""
+    import zipfile
+    uz = f.suffix.lower()
+    if f.is_file() and uz == ".dxf":
+        return [f], []
+    if f.is_file() and uz == ".dwg":
+        return [], [f]
+    if f.is_file() and uz in (".rar", ".7z"):
+        (gecici / "ac").mkdir(parents=True, exist_ok=True)
+        _arsiv_ac(f, gecici / "ac")
+        f = gecici / "ac"
+    elif f.is_file() and uz == ".zip":
+        (gecici / "ac").mkdir(parents=True, exist_ok=True)
+        hedef_k = gecici / "ac"
+        try:
+            with zipfile.ZipFile(f) as z:
+                toplam = 0
+                for i in z.infolist():
+                    ad = Path(i.filename.replace("\\", "/")).name
+                    if i.is_dir() or not ad or ".." in i.filename.replace("\\", "/").split("/"):
+                        continue
+                    if ad.lower().endswith((".dxf", ".dwg")):
+                        toplam += i.file_size
+                        if toplam > MAX_ACILMIS or i.file_size > MAX_BAYT:
+                            atlanan.append(f"{ad} (çok büyük)")
+                            continue
+                        hedef = hedef_k / f"{len(list(hedef_k.iterdir())):03d}-{ad}"
+                        with z.open(i) as kaynak, open(hedef, "wb") as cikti:
+                            _sh.copyfileobj(kaynak, cikti, 1024 * 1024)
+                    elif ad.lower().endswith(_DESTEK_YOK):
+                        atlanan.append(f"{ad} (bu biçim okunamıyor)")
+        except zipfile.BadZipFile:
+            raise _Hata("Zip dosyası bozuk.")
+        f = hedef_k
+    elif not f.is_dir():
+        raise _Hata("Klasör, .zip, .rar, .7z, .dxf ya da .dwg ver.")
+    tum = [x for x in sorted(f.rglob("*")) if x.is_file()]
+    atlanan += [f"{x.name} (bu biçim okunamıyor)" for x in tum if x.suffix.lower() in _DESTEK_YOK][:20]
+    return [x for x in tum if x.suffix.lower() == ".dxf"], [x for x in tum if x.suffix.lower() == ".dwg"]
 
 
 def proje_listesi(p: dict) -> str:

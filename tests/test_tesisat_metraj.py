@@ -525,6 +525,39 @@ class ProjeListesiTesti(MalzemeListesiTesti):
         r = self.m.run({"islem": "proje_listesi", "dosya_yolu": self._zip(["a.dxf", "b.dxf"])})
         self.assertIn(self.m._fm(tek * 2), r)
 
+    def test_dwg_sahte_cevirici_ile(self):
+        import os, stat, sys, zipfile
+        dxf_metin = dxf(oda(), 4)
+        cev = self.tp / "oda_sahte.py"
+        cev.write_text(
+            f"#!{sys.executable}\nimport sys, pathlib\ng, c = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])\n"
+            f"for f in g.glob('*.dwg'): (c / (f.stem + '.dxf')).write_text({dxf_metin!r}, 'utf-8')\n", "utf-8")
+        cev.chmod(cev.stat().st_mode | stat.S_IEXEC)
+        z = self.tp / "d.zip"
+        with zipfile.ZipFile(z, "w") as zf:
+            zf.writestr("kat1.dwg", "x")
+            zf.writestr("kat2.dwg", "x")
+        eski = os.environ.get("ODA_CONVERTER")
+        os.environ["ODA_CONVERTER"] = str(cev)
+        try:
+            r = self.m.run({"islem": "proje_listesi", "dosya_yolu": str(z)})
+        finally:
+            os.environ.pop("ODA_CONVERTER", None)
+            if eski:
+                os.environ["ODA_CONVERTER"] = eski
+        self.assertIn("2 DXF birleştirildi", r)
+
+    def test_dwg_cevirici_yoksa_net_mesaj(self):
+        import os, zipfile
+        z = self.tp / "d.zip"
+        with zipfile.ZipFile(z, "w") as zf:
+            zf.writestr("kat1.dwg", "x")
+        os.environ.pop("ODA_CONVERTER", None)
+        if self.m._oda_bul():
+            self.skipTest("ODA kurulu")
+        r = self.m.run({"islem": "proje_listesi", "dosya_yolu": str(z)})
+        self.assertIn("ODA File Converter", r)
+
     def test_rar_ve_bos_klasor(self):
         rar = self.tp / "x.rar"
         rar.write_bytes(b"Rar!")
