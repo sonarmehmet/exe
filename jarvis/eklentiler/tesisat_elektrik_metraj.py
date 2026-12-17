@@ -29,6 +29,7 @@ PLUGIN = {
         "islem=metraj: katman/blok adlarına göre sınıflar; boruyu çapa (DN32, Ø20, 1/2\"), kabloyu kesite (3x2,5), tavayı genişliğe göre ayırır; boruda tahmini dirsek sayar; blokları (vana, armatür, priz, pano...) adet sayar; "
         "sonucu özetler ve CSV dosyası olarak kaydeder (Excel'de açılır). disiplin=mekanik, elektrik ya da hepsi. fire_yuzde verilirse uzunluklara fire eklenir. "
         "islem=malzeme_listesi: MEKANİK ODA için malzeme listesi (Excel .xlsx). Boru çapını katman adından, çizimdeki çap yazılarından (DN25, Ø20, 3/4\") ve aynı hat boyunca komşu parçalardan okur; her sistem ve çap için kaç metre boru olduğunu, tahmini fittings'i (dirsek 90/45, te, redüksiyon, çapraz) ve blokları (vana, pompa...) çıkarır. Blok adına güvenmez: boru üzerindeki blok o borunun çapını alır, sınıflanamayan bloklar 'Bloklar (kontrol)' sayfasında gösterilir. Kullanıcı AutoCAD'de mekanik odayı seçip istemelidir (yoksa tüm çizim); DXF için pencere verilebilir. "
+        "islem=proje_listesi: KULLANICI PROJEYİ (zip, klasör ya da DXF) VERİNCE bunu kullan: dosya_yolu'ndaki tüm DXF'leri okur, sayfada plan+detay varsa yalnız planları sayar, her dosya için ayrıntılı Excel ve hepsini toplayan tek birleşik malzeme listesi (Excel) üretir. DWG/RAR okunamaz (DXF/zip iste). "
         "islem=bolgeler: aynı çizim sayfasındaki kat planlarını, kolon şemalarını ve detayları başlıklarından ayırıp listeler (bir sayfada hepsi bir arada olabilir; plan, şema ve detay üst üste sayılmasın diye malzeme_listesi'ne bolge ver). "
         "islem=katmanlar: katmanları, eleman sayılarını ve hangi kalemde sayıldıklarını gösterir (sınıflanamayanları da; metrajdan önce bununla kontrol et). "
         "islem=kurallar: geçerli sınıflama kuralları. islem=kural_ekle: kullanıcının katman adına göre yeni kural (anahtar, disiplin, kalem, olcu=uzunluk/adet, cap=boru/kablo/tava/kanal). islem=kural_sifirla: kullanıcı kurallarını sil (onay penceresiyle). "
@@ -39,7 +40,7 @@ PLUGIN = {
     "parameters": {
         "type": "object",
         "properties": {
-            "islem": {"type": "string", "enum": ["metraj", "malzeme_listesi", "bolgeler", "katmanlar", "kurallar", "kural_ekle", "kural_sifirla"], "description": "Yapılacak iş."},
+            "islem": {"type": "string", "enum": ["metraj", "malzeme_listesi", "proje_listesi", "bolgeler", "katmanlar", "kurallar", "kural_ekle", "kural_sifirla"], "description": "Yapılacak iş."},
             "kaynak": {"type": "string", "enum": ["autocad", "dxf"], "description": "Veri kaynağı. dosya_yolu verilmişse dxf, yoksa autocad."},
             "dosya_yolu": {"type": "string", "description": "ASCII .dxf dosyasının yolu."},
             "disiplin": {"type": "string", "enum": ["mekanik", "elektrik", "hepsi"], "description": "Hangi disiplin (metraj, kurallar). Varsayılan hepsi; kural_ekle'de zorunlu."},
@@ -1106,6 +1107,9 @@ def _ici(k: dict, w) -> bool:
     return any(w[0] <= q[0] <= w[2] and w[1] <= q[1] <= w[3] for q in nk)
 
 
+_SON: dict = {}  # son malzeme_listesi sonucu (proje_listesi birleştirir)
+
+
 def malzeme_listesi(p: dict) -> str:
     try:
         def sayi(ad, vars):
@@ -1334,6 +1338,8 @@ def malzeme_listesi(p: dict) -> str:
         {"ad": "Notlar", "basliklar": ["Konu", "Açıklama"], "satirlar": notlar_sf, "genislik": [30, 120]},
     ])
     dogru = xlsx_dogrula(yol, len(liste))
+    _SON.clear()
+    _SON.update({"ad": ad, "yol": yol, "liste": [list(r) for r in liste], "cubuk": cubuk, "uyari": list(uyari), "toplam_m": toplam_m, "dogru": dogru})
     ozet = []
     for (sistem, cap), g in sorted(boru.items(), key=lambda x: -x[1]["m"])[:10]:
         ozet.append(f"{sistem} {cap}: {_fm(g['m'] * (1 + fire / 100.0))} m")
@@ -1350,6 +1356,144 @@ def malzeme_listesi(p: dict) -> str:
     if uyari:
         r += " Uyarı: " + " ".join(uyari)
     return r + " Ön listedir; fittings plandan tahmin edilir, sipariş öncesi kontrol et."
+
+
+# ---- proje: zip / klasör / tek dosya -> tek birleşik malzeme listesi --------------------------------------
+MAX_DOSYA = 60
+MAX_ACILMIS = 400 * 1024 * 1024
+_DESTEK_YOK = (".dwg", ".rar", ".7z", ".pdf", ".dwf")
+
+
+def _proje_dosyalari(yol: str) -> tuple[list[Path], list[str], Path | None]:
+    """DXF dosyalarını bulur. zip ise güvenli şekilde geçici klasöre açar. (dosyalar, atlananlar, geçici klasör)"""
+    import shutil
+    import zipfile
+    f = Path(str(yol or "").strip())
+    if not str(yol or "").strip():
+        raise _Hata("dosya_yolu gerekli (klasör, .zip ya da .dxf).")
+    if not f.exists():
+        raise _Hata(f"Bulunamadı: {f}.")
+    atlanan: list[str] = []
+    gecici: Path | None = None
+    if f.is_file() and f.suffix.lower() == ".dxf":
+        return [f], atlanan, None
+    if f.is_file() and f.suffix.lower() == ".zip":
+        gecici = CIKTI / f"_proje-{datetime.now():%Y%m%d-%H%M%S}"
+        gecici.mkdir(parents=True, exist_ok=True)
+        try:
+            with zipfile.ZipFile(f) as z:
+                toplam = 0
+                for i in z.infolist():
+                    if i.is_dir():
+                        continue
+                    ad = Path(i.filename.replace("\\", "/")).name
+                    if not ad or ".." in i.filename.replace("\\", "/").split("/"):
+                        continue
+                    if ad.lower().endswith(".dxf"):
+                        toplam += i.file_size
+                        if toplam > MAX_ACILMIS or i.file_size > MAX_BAYT:
+                            atlanan.append(f"{ad} (çok büyük)")
+                            continue
+                        hedef = gecici / f"{len(list(gecici.iterdir())):03d}-{ad}"
+                        with z.open(i) as kaynak, open(hedef, "wb") as cikti:
+                            shutil.copyfileobj(kaynak, cikti, 1024 * 1024)
+                    elif ad.lower().endswith(_DESTEK_YOK):
+                        atlanan.append(f"{ad} (bu biçim okunamıyor)")
+        except zipfile.BadZipFile:
+            raise _Hata("Zip dosyası bozuk.")
+        dosyalar = sorted(gecici.glob("*.dxf"))
+    elif f.is_dir():
+        dosyalar = sorted(x for x in f.rglob("*") if x.is_file() and x.suffix.lower() == ".dxf")
+        atlanan += [f"{x.name} (bu biçim okunamıyor)" for x in sorted(f.rglob("*")) if x.is_file() and x.suffix.lower() in _DESTEK_YOK][:40]
+    elif f.suffix.lower() in _DESTEK_YOK:
+        raise _Hata(f"{f.suffix} okunamaz. RAR/7z ise önce zip yap ya da klasöre aç; DWG ise AutoCAD'de DXF olarak kaydet (ya da AutoCAD'de aç ve kaynak=autocad kullan).")
+    else:
+        raise _Hata("Klasör, .zip ya da .dxf ver.")
+    if not dosyalar:
+        raise _Hata("DXF bulunamadı." + (" Atlananlar: " + ", ".join(atlanan[:8]) + ". DWG'leri AutoCAD'de DXF olarak kaydet." if atlanan else ""))
+    if len(dosyalar) > MAX_DOSYA:
+        atlanan += [f"{x.name} (ilk {MAX_DOSYA} dosyadan sonrası)" for x in dosyalar[MAX_DOSYA:]]
+        dosyalar = dosyalar[:MAX_DOSYA]
+    return dosyalar, atlanan, gecici
+
+
+def proje_listesi(p: dict) -> str:
+    """Bir projedeki tüm DXF'leri okur, her birinin malzeme listesini çıkarır, tek Excel'de birleştirir."""
+    import shutil
+    dosyalar, atlanan, gecici = _proje_dosyalari(str(p.get("dosya_yolu") or ""))
+    try:
+        sonuclar: list[dict] = []
+        sorunlu: list[str] = []
+        for d in dosyalar:
+            q = dict(p)
+            q.update({"islem": "malzeme_listesi", "kaynak": "dxf", "dosya_yolu": str(d)})
+            q.pop("pencere", None)
+            _SON.clear()
+            r = malzeme_listesi(q)
+            if "ayrı bölge var" in r and not p.get("bolge"):  # sayfada plan + detay var: yalnız planları say
+                if _SON.get("yol"):
+                    try:
+                        Path(_SON["yol"]).unlink()
+                    except OSError:
+                        pass
+                _SON.clear()
+                q["bolge"] = "planlar"
+                r = malzeme_listesi(q)
+                if not _SON.get("liste"):  # plan bulunamadı: bölgesiz sonucu geri getir
+                    q.pop("bolge")
+                    r = malzeme_listesi(q)
+            if _SON.get("liste"):
+                sonuclar.append({"dosya": re.sub(r"^\d{3}-", "", d.name), "liste": _SON["liste"], "yol": _SON["yol"], "cubuk": _SON["cubuk"],
+                                 "uyari": _SON["uyari"], "toplam_m": _SON["toplam_m"], "bolgeli": bool(q.get("bolge"))})
+            else:
+                sorunlu.append(f"{d.name}: {r[:160]}")
+        if not sonuclar:
+            raise _Hata("Hiçbir dosyadan liste çıkmadı. " + " | ".join(sorunlu[:4]))
+        # birleştir: aynı sistem+malzeme+çap+birim toplanır
+        top: dict[tuple, dict] = {}
+        for s in sonuclar:
+            for r in s["liste"]:
+                _, sistem, malzeme, cap, miktar, birim, _cub, _not, *_ = r
+                if not isinstance(miktar, (int, float)):
+                    continue
+                g = top.setdefault((sistem, malzeme, cap, birim), {"m": 0.0, "dosyalar": [], "cubuk": s["cubuk"]})
+                g["m"] += miktar
+                g["dosyalar"].append(s["dosya"])
+        birlesik: list[list] = []
+        for i, ((sistem, malzeme, cap, birim), g) in enumerate(sorted(top.items(), key=lambda x: (x[0][0], x[0][1], x[0][2])), 1):
+            cub = math.ceil(g["m"] / g["cubuk"]) if (malzeme == "Boru" and g["cubuk"]) else ""
+            dos = sorted(set(g["dosyalar"]))
+            birlesik.append([i, sistem, malzeme, cap, round(g["m"], 2) if birim == "m" else int(round(g["m"])), birim, cub,
+                             f"{len(dos)} dosya: " + ", ".join(dos[:4]) + ("…" if len(dos) > 4 else ""), "", f"=E{i + 1}*I{i + 1}"])
+        dosya_sf = [[s["dosya"], round(s["toplam_m"], 1), "planlar" if s["bolgeli"] else "tüm çizim", "; ".join(s["uyari"])[:900], Path(s["yol"]).name] for s in sonuclar]
+        dosya_sf += [[a, "", "ATLANDI", "", ""] for a in atlanan] + [[x.split(":")[0], "", "LİSTE ÇIKMADI", x[:300], ""] for x in sorunlu]
+        CIKTI.mkdir(parents=True, exist_ok=True)
+        ad = re.sub(r"[^A-Za-z0-9_-]+", "_", fold(Path(str(p.get("dosya_yolu"))).stem).replace(" ", "_"))[:40] or "proje"
+        yol = CIKTI / f"proje-{ad}-{datetime.now():%Y%m%d-%H%M%S}.xlsx"
+        xlsx_yaz(yol, [
+            {"ad": "Malzeme Listesi", "basliklar": ["Sıra", "Sistem", "Malzeme", "Çap", "Miktar", "Birim", "Çubuk adedi", "Not", "Birim fiyat", "Tutar"],
+             "satirlar": birlesik, "genislik": [6, 24, 44, 16, 12, 8, 12, 60, 12, 14]},
+            {"ad": "Dosyalar", "basliklar": ["Dosya", "Boru toplam m", "Kapsam", "Uyarılar", "Ayrıntılı Excel"], "satirlar": dosya_sf, "genislik": [44, 14, 14, 100, 44]},
+            {"ad": "Notlar", "basliklar": ["Konu", "Açıklama"], "genislik": [30, 120], "satirlar": [
+                ["Kaynak", f"{len(sonuclar)} DXF dosyası birleştirildi"],
+                ["Dikkat", "Aynı pafta iki dosyada ya da aynı çizimin farklı revizyonları varsa miktarlar ÇİFT sayılır. 'Dosyalar' sayfasından kontrol et."],
+                ["ÖNEMLİ", "Fittings 2B plandan tahminidir; çapı yazılmamış borular 'çap belirtilmemiş' satırındadır. Ön listedir, sipariş öncesi kontrol et."],
+            ]},
+        ])
+        dogru = xlsx_dogrula(yol, len(birlesik))
+        metre = sum(s["toplam_m"] for s in sonuclar)
+        r = (f"{'Tamamlandı' if dogru else 'Doğrulanamadı'}: {len(sonuclar)} DXF birleştirildi, toplam {_fm(metre)} m boru, {len(birlesik)} kalem. Birleşik Excel: {yol}. "
+             "Dosya başına ayrıntılı Excel'ler 'Dosyalar' sayfasında adı yazılı, hepsi " + str(CIKTI) + " klasöründe.")
+        if atlanan:
+            r += f" Atlanan {len(atlanan)} dosya (DWG/RAR vb.): " + ", ".join(atlanan[:5]) + "; DXF olarak ver."
+        if sorunlu:
+            r += f" {len(sorunlu)} dosyadan liste çıkmadı (Dosyalar sayfasında)."
+        if sum(1 for s in sonuclar if s["uyari"]):
+            r += f" {sum(1 for s in sonuclar if s['uyari'])} dosyada uyarı var (çapsız metre, şüpheli çap vb.), Dosyalar sayfasına bak."
+        return r + " Aynı pafta iki dosyada varsa çift sayılır; ön listedir."
+    finally:
+        if gecici is not None:
+            shutil.rmtree(gecici, ignore_errors=True)
 
 
 # ---- işlemler -------------------------------------------------------------------------------------
@@ -1502,7 +1646,7 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
     try:
         p = parameters if isinstance(parameters, dict) else {}
         islem = str(p.get("islem") or "").strip().lower()
-        tablo = {"metraj": metraj, "malzeme_listesi": malzeme_listesi, "bolgeler": bolgeler, "katmanlar": katmanlar, "kurallar": kurallar, "kural_ekle": kural_ekle, "kural_sifirla": kural_sifirla}
+        tablo = {"metraj": metraj, "malzeme_listesi": malzeme_listesi, "proje_listesi": proje_listesi, "bolgeler": bolgeler, "katmanlar": katmanlar, "kurallar": kurallar, "kural_ekle": kural_ekle, "kural_sifirla": kural_sifirla}
         if islem not in tablo:
             return "Yapılamadı: geçerli bir işlem belirtilmedi. İşlemler: " + ", ".join(tablo) + "."
         return tablo[islem](p)

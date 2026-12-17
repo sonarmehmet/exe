@@ -500,6 +500,40 @@ def iki_plan(cerceveli=True):
     return v
 
 
+class ProjeListesiTesti(MalzemeListesiTesti):
+    def _zip(self, adlar):
+        import zipfile
+        z = self.tp / "proje.zip"
+        with zipfile.ZipFile(z, "w") as zf:
+            for ad in adlar:
+                zf.writestr(ad, dxf(oda(), 4) if ad.endswith(".dxf") else "x")
+            zf.writestr("../kacis.dxf", dxf(oda(), 4))
+        return str(z)
+
+    def test_zip_birlestirir_ve_dwg_atlar(self):
+        r = self.m.run({"islem": "proje_listesi", "dosya_yolu": self._zip(["a.dxf", "b.dxf", "c.dwg"])})
+        self.assertIn("2 DXF birleştirildi", r)
+        self.assertIn("c.dwg", r)
+        yol = r.split("Birleşik Excel: ")[1].split(" Dosya başına")[0].rstrip(".")
+        self.assertTrue(Path(yol).is_file())
+        self.assertFalse(list(self.m.CIKTI.glob("_proje-*")))  # geçici klasör silindi
+        self.assertFalse((self.tp / "kacis.dxf").exists())
+
+    def test_miktar_iki_dosyanin_toplami(self):
+        r1 = self.m.run({"islem": "malzeme_listesi", "kaynak": "dxf", "dosya_yolu": self._d(oda())})
+        tek = float(self.m._SON["toplam_m"])
+        r = self.m.run({"islem": "proje_listesi", "dosya_yolu": self._zip(["a.dxf", "b.dxf"])})
+        self.assertIn(self.m._fm(tek * 2), r)
+
+    def test_rar_ve_bos_klasor(self):
+        rar = self.tp / "x.rar"
+        rar.write_bytes(b"Rar!")
+        self.assertIn("Yapılamadı", self.m.run({"islem": "proje_listesi", "dosya_yolu": str(rar)}))
+        bos = self.tp / "bos"
+        bos.mkdir()
+        self.assertIn("DXF bulunamadı", self.m.run({"islem": "proje_listesi", "dosya_yolu": str(bos)}))
+
+
 class BolgeTesti(unittest.TestCase):
     def setUp(self):
         self.m = yukle()
