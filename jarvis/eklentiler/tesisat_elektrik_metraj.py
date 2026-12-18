@@ -83,11 +83,23 @@ def K(disiplin, kalem, anahtar, olcu="uzunluk", cap="yok", dirsek=False):
 
 # Sıra önemlidir: özel olan önce. Katman adları projeden projeye değişir; bunlar yaygın Türkçe adlandırmalara göre başlangıç kurallarıdır.
 VARSAYILAN_KURALLAR = [
+    K("mekanik", "Menfez / difüzör (sembol çizgisi)", ["menfez", "difuzor", "anemostat", "swirl"], cap="yok"),  # çizgileri kanal/boru değil, sembol
+    K("mekanik", "Gri su borusu", ["gri su", "gray$", "grey$", "gri$"], cap="boru", dirsek=True),
+    K("mekanik", "VRF bakır boru (sıvı+gaz)", ["vrf bakir", "bakir boru", "refrigerant", "gaz sivi"], cap="boru", dirsek=True),
+    K("mekanik", "Klima yoğuşma (drenaj) borusu", ["yogusma", "kondens", "drenaj boru"], cap="boru", dirsek=True),
+    K("mekanik", "Yumuşak su borusu", ["yumusak su", "yumusaksu", "softener"], cap="boru", dirsek=True),
+    K("mekanik", "Pex boru (döşeme/ısıtma)", ["pex"], cap="boru", dirsek=True),
+    K("mekanik", "Güneş enerjisi borusu", ["gunes gidis", "gunes donus", "gunes kolektor hatti"], cap="boru", dirsek=True),
+    K("mekanik", "Pis su borusu", ["waste$"], cap="boru", dirsek=True),
+    K("mekanik", "Yangın tesisatı borusu", ["fire$", "fire pipe", "yangin dolabi kolon"], cap="boru", dirsek=True),
+    K("mekanik", "Temiz su borusu", ["potable$", "water cold", "cold$"], cap="boru", dirsek=True),
+    K("mekanik", "Sıcak su borusu", ["water hot", "hot$", "sirc$"], cap="boru", dirsek=True),
+    K("mekanik", "Havalandırma kanalı", ["ufleme", "emme", "galvaniz kanal", "egzoz kanal", "taze hava kanal", "atik hava kanal"], cap="kanal"),
     K("mekanik", "Pis su borusu", ["pis su", "atik su", "atik", "kanalizasyon", "pissu", "kirli su", "kirlisu", "dwpipe", "pis$"], cap="boru", dirsek=True),
     K("mekanik", "Yağmur suyu borusu", ["yagmur", "yagmur suyu"], cap="boru", dirsek=True),
-    K("mekanik", "Yangın tesisatı borusu", ["yangin", "sprinkler", "sprink", "hidrant", "itfaiye"], cap="boru", dirsek=True),
+    K("mekanik", "Yangın tesisatı borusu", ["yangin", "sprinkler", "sprink", "hidrant", "itfaiye", "su alma agzi"], cap="boru", dirsek=True),
     K("mekanik", "Doğalgaz borusu", ["dogalgaz", "dogal gaz", "gaz hatti", "gaz$"], cap="boru", dirsek=True),
-    K("mekanik", "Sıcak su borusu", ["sicak su", "sicaksu", "sicak kullanma", "sirkulasyon", "sicak$"], cap="boru", dirsek=True),
+    K("mekanik", "Sıcak su borusu", ["sicak su", "sicaksu", "sicak kullanma", "sirkulasyon", "sicak$", "sirk$"], cap="boru", dirsek=True),
     K("mekanik", "Temiz su borusu", ["temiz su", "soguk su", "kullanma suyu", "sebeke", "temizsu", "soguksu", "soguk$", "temiz$"], cap="boru", dirsek=True),
     K("mekanik", "Isıtma borusu", ["isitma", "kalorifer", "radyator hatti", "gidis", "donus", "kolektor"], cap="boru", dirsek=True),
     K("mekanik", "Sulama borusu", ["sulama", "bahce sulama"], cap="boru", dirsek=True),
@@ -97,7 +109,15 @@ VARSAYILAN_KURALLAR = [
     K("mekanik", "Radyatör", ["radyator", "panel radyator", "havlupan"], olcu="adet"),
     K("mekanik", "Vana / armatür", ["vana", "klape", "damper", "sibop", "filtre", "sayac", "pompa", "kazan", "boyler", "eşanjor", "esanjor", "hidrofor"], olcu="adet"),
     K("mekanik", "Sıhhi cihaz", ["klozet", "lavabo", "eviye", "dus$", "batarya", "rogar", "yer sifon", "pisuar", "musluk"], olcu="adet"),
-    K("mekanik", "Sprinkler başlığı", ["sprink basligi", "spr bas", "yangin basligi"], olcu="adet"),
+    K("mekanik", "Sprinkler başlığı", ["sprink basligi", "spr bas", "yangin basligi", "sprinkleri", "sprink pendant", "sprink upright"], olcu="adet"),
+    K("mekanik", "VRF iç ünite", ["vrf ic unite", "spac indoor", "kaset tipi"], olcu="adet"),
+    K("mekanik", "VRF joint (branşman)", ["vrf joint", "joint$"], olcu="adet"),
+    K("mekanik", "Yangın dolabı", ["yangin dolabi", "fire hose"], olcu="adet"),
+    K("mekanik", "Müdahale kapağı", ["mudahale kapagi"], olcu="adet"),
+    K("mekanik", "Pislik tutucu", ["pislik tutucu"], olcu="adet"),
+    K("mekanik", "Çekvalf", ["cekvana", "cek valf", "cekvalf", "geri tepme"], olcu="adet"),
+    K("mekanik", "Bağlantı musluğu", ["ara musluk", "temiz su baglanti"], olcu="adet"),
+    K("mekanik", "Güneş kolektörü", ["gunes kollektoru", "gunes panel", "gunes kolektoru"], olcu="adet"),
     K("mekanik", "Menfez / difüzör", ["menfez", "difuzor", "anemostat", "fancoil unitesi"], olcu="adet"),
     K("elektrik", "Kablo tavası", ["kablo tavasi", "tava$", "kablo kanali", "busbar"], cap="tava"),
     K("elektrik", "Topraklama hattı", ["topraklama", "paratoner", "yildirim"], cap="kablo"),
@@ -189,7 +209,19 @@ def siniflandir(katman: str, blok: str, olcu: str, kurallar: list[dict]) -> dict
     return None
 
 
-_INC = {"1/4": 8, "3/8": 10, "1/2": 15, "3/4": 20, "1": 25, "1 1/4": 32, "1 1/2": 40, "2": 50, "2 1/2": 65, "3": 80, "4": 100, "5": 125, "6": 150}
+_INC = {"1/4": 8, "3/8": 10, "1/2": 15, "3/4": 20, "1": 25, "1 1/4": 32, "1 1/2": 40, "2": 50, "2 1/2": 65, "3": 80, "4": 100, "5": 125, "6": 150, "8": 200, "10": 250, "12": 300}
+
+
+_VRF_INC = r"(\d\s+\d/\d|\d/\d|\d)\s*[\"”]"
+
+
+def vrf_cift(metin: str) -> str:
+    """'7,1 kW-3/8"-5/8"' -> '3/8"+5/8"' (bakır boru çifti: sıvı + gaz). Yoksa ''."""
+    t = (metin or "").replace(",", ".")
+    if not re.search(r"k\s*w", t, re.I):
+        return ""
+    m = re.findall(_VRF_INC, t)
+    return f'{re.sub(chr(32)+"+", " ", m[-2])}"+{re.sub(chr(32)+"+", " ", m[-1])}"' if len(m) >= 2 else ""
 
 
 def cap_oku(metin: str, tur: str, kesin: bool = False) -> str:
@@ -539,6 +571,128 @@ def carpan_bul(ins, verilen) -> tuple[float | None, str]:
     return None, ""
 
 
+_OLCEK = re.compile(r"[ÖO]L[ÇC]EK\s*[:=]?\s*1\s*/\s*(\d{2,4})", re.I)
+
+
+def birim_kontrol(kayitlar: list[dict], carpan: float) -> tuple[float | None, str]:
+    """Çizimin bildirdiği birim (INSUNITS) ile 'ÖLÇEK: 1/N' başlıklı paftaların aralığı çelişiyor mu bakar.
+    Aynı ölçekli komşu başlıklar arası uzaklık ≈ bir pafta genişliği: kâğıt üstünde 0,25–1,35 m olmalı.
+    Döndürür: (önerilen çarpan ya da None, açıklama). Yalnız kanıt varsa öneri verir."""
+    gruplar: dict[int, list[tuple[float, float]]] = {}
+    for k in kayitlar:
+        if k["tur"] == "yazi":
+            m = _OLCEK.search(k["metin"] or "")
+            if m and k.get("nokta"):
+                gruplar.setdefault(int(m.group(1)), []).append((k["nokta"][0], k["nokta"][1]))
+    oneriler: list[tuple[float, float]] = []
+    for n, pts in gruplar.items():
+        if len(pts) < 2:
+            continue
+        d = min(math.dist(a, b) for i, a in enumerate(pts) for b in pts[i + 1:] if math.dist(a, b) > 1e-6) if len(pts) > 1 else 0
+        if d:
+            oneriler.append((n, d))
+    if not oneriler:
+        return None, ""
+    n, d = min(oneriler, key=lambda x: x[1])
+    kagit = d * carpan / n
+    if 0.25 <= kagit <= 1.35:
+        return None, ""
+    uygun = [c for c in (0.001, 0.01, 1.0) if 0.25 <= d * c / n <= 1.35]
+    if len(uygun) == 1:
+        return uygun[0], f"Çizim birimi (INSUNITS) ile pafta aralığı çelişiyor: 1/{n} ölçekli paftalar {_fm(d, 0)} birim aralıklı; bu birimle kâğıt {_fm(kagit * 100, 0)} cm çıkıyor (olası değil)."
+    return None, ""
+
+
+_ANOT = re.compile(r"\b(capi|yazi|yazisi|etiket|text|olcu|kot)\b")
+
+
+def anotasyon_katmani(katman: str) -> bool:
+    """'Boru capi', 'Yazı' gibi katmanlar çap etiketi taşır; üzerindeki çizgiler boru değil, ok/çıkma çizgisidir."""
+    return bool(_ANOT.search(fold(katman)))
+
+
+def sembol_katmanlari(kayitlar: list[dict], carpan: float) -> set[str]:
+    """Çok sayıda çok kısa çizgiden oluşan katmanlar (sprinkler sembolü gibi): boru değil, sembol."""
+    import statistics
+    uz: dict[str, list[float]] = {}
+    for k in kayitlar:
+        if k["tur"] in ("cizgi", "polyline") and k.get("uzunluk"):
+            uz.setdefault(k["katman"], []).append(k["uzunluk"] * carpan)
+    return {kt for kt, l in uz.items() if len(l) >= 20 and statistics.median(l) < 0.05}
+
+
+_EBAT = re.compile(r"(?<![\d.])(\d{2,3})\s*[xX*]\s*(\d{2,3})(?![\d.])")
+
+
+_SAYFA_ANAHTAR = (("sprink", "yangin"), ("fire", "yangin"), ("itfaiye", "yangin"), ("vrf", "vrf"), ("havalandirma", "havalandirma"), ("menfez", "havalandirma"),
+                  ("klape", "havalandirma"), ("air handling", "havalandirma"), ("isitma", "isitma"), ("kazan", "isitma"), ("gunes", "isitma"))
+
+
+def blok_tekrar_ayikla(kayit: list[dict], hedef: list[dict], carpan: float) -> tuple[list[dict], int]:
+    """Aynı katın planı farklı paftalarda (sıhhi, yangın, VRF...) referans olarak tekrar çizilmiş olabilir: aynı katman+blok adı+kat içi konumdaki
+    bloğu bir kez sayar; hangi paftada kalacağını katman adına göre seçer (sprinkler → yangın paftası, menfez → havalandırma...)."""
+    if len(hedef) < 2:
+        return kayit, 0
+    bolge_of: dict[int, int] = {}
+    for i, b in enumerate(hedef):
+        bolge_of[i] = i
+    kat = lambda ad: ad.split(" / ")[-1]
+    gruplar: dict[tuple, list[tuple[int, int]]] = {}
+    for ki, k in enumerate(kayit):
+        if k["tur"] != "blok" or not k.get("nokta"):
+            continue
+        bi = bolge_idx(hedef, k["nokta"])
+        if bi < 0:
+            continue
+        x0, y0 = hedef[bi]["pencere"][0], hedef[bi]["pencere"][1]
+        anahtar = (fold(kat(hedef[bi]["ad"])), k["katman"], k["blok"], round((k["nokta"][0] - x0) * carpan * 50), round((k["nokta"][1] - y0) * carpan * 50))
+        gruplar.setdefault(anahtar, []).append((ki, bi))
+    sil: set[int] = set()
+    for anahtar, uyeler in gruplar.items():
+        sayfalar = {hedef[bi]["ad"].split(" / ")[0] for _, bi in uyeler}
+        if len(sayfalar) < 2:
+            continue
+        f = fold(anahtar[1] + " " + anahtar[2])
+        ist = next((v for a, v in _SAYFA_ANAHTAR if a in f), "")
+        tercih = [u for u in uyeler if ist and ist in fold(hedef[u[1]]["ad"].split(" / ")[0])]
+        tut = (tercih or uyeler)[0]
+        sil |= {ki for ki, _ in uyeler if ki != tut[0]}
+    return [k for ki, k in enumerate(kayit) if ki not in sil], len(sil)
+
+
+def kanal_cikar(kayit: list[dict], kurallar: list[dict], carpan: float, mesafe: float) -> dict:
+    """Havalandırma kanalı (çift çizgi): eksen uzunluğu ≈ kenar çizgileri toplamı / 2. Ebat, en yakın 'AxB' yazısından (cm kabul edilir).
+    Döndürür {(sistem, ebat): {'kenar_m', 'n'}}."""
+    yaz = []
+    for k in kayit:
+        if k["tur"] == "yazi" and k.get("nokta"):
+            if re.search(r"m\s*[³3]|kw|[ØΦ]", k["metin"] or "", re.I):
+                continue
+            m = _EBAT.search(k["metin"] or "")
+            if m and not re.search(r"(E|U|G)\.?[AM]\.?\s*:", k["metin"] or "", re.I):  # E.A.:60x60 gibi menfez boyunları kanal ebadı değil
+                yaz.append((k["nokta"], f"{int(m.group(1))}x{int(m.group(2))}"))
+    out: dict = {}
+    for k in kayit:
+        if k["tur"] in ("yazi", "blok") or not k.get("uzunluk"):
+            continue
+        r = siniflandir(k["katman"], "", "uzunluk", kurallar)
+        if r is None or r["cap"] != "kanal" or r["disiplin"] != "mekanik":
+            continue
+        nk = k.get("noktalar") or []
+        mid = ((nk[0][0] + nk[-1][0]) / 2, (nk[0][1] + nk[-1][1]) / 2) if nk else None
+        ebat = "ebat belirtilmemiş"
+        if mid and yaz:
+            d, e = min((math.dist(mid, y[0][:2]), y[1]) for y in yaz)
+            if d <= mesafe / carpan:
+                ebat = e
+        f = fold(k["katman"])
+        sistem = "Üfleme kanalı" if "ufleme" in f else "Emme kanalı" if "emme" in f else "Egzoz kanalı" if "egzoz" in f else r["kalem"]
+        g = out.setdefault((sistem, ebat), {"kenar_m": 0.0, "n": 0})
+        g["kenar_m"] += k["uzunluk"] * carpan
+        g["n"] += 1
+    return out
+
+
 def hesapla(veri: dict, kurallar: list[dict], disiplin: str, carpan: float, fire: float) -> dict:
     grup: dict[tuple, dict] = {}
     sinifsiz: dict[tuple, dict] = {}
@@ -757,6 +911,16 @@ def yazi_sistemi(katman: str, metin: str, kurallar: list[dict]) -> str:
     return ""
 
 
+def _aile(sistem: str) -> str:
+    """Aynı çap yazısı katmanını paylaşabilen sistemler (ev suyu: temiz, sıcak, sirkülasyon, yumuşak)."""
+    f = fold(sistem)
+    if any(x in f for x in ("temiz su", "sicak su", "yumusak su")):
+        return "ev suyu"
+    if "pis su" in f or "gri su" in f:
+        return "atık su"
+    return sistem
+
+
 def yazidan_cap_ata(ag: Ag, yazilar: list[tuple], menzil: float) -> int:
     """Her çap yazısını YALNIZ en yakın (menzil içindeki) boru parçasına bağlar (kaynak='yazı'); öteki parçalar çapı komşudan alır.
     Yazı iki ayrı boru arasında kaldıysa (ikinci boru en yakının %30'u kadar yakınsa) sayılır ve döndürülür."""
@@ -771,7 +935,7 @@ def yazidan_cap_ata(ag: Ag, yazilar: list[tuple], menzil: float) -> int:
         ipucu = yz[2] if len(yz) > 2 else ""
         aday = set(izg.get((int(p[0] // h), int(p[1] // h)), ())) | set(uzun)
         if ipucu:  # yazı bir sisteme aitse yalnız o sistemin borusuna bağlanır (pis su Ø100 yazısı yandaki temiz su borusunu etkilemesin)
-            aday = {i for i in aday if ag.seg[i]["sistem"] == ipucu}
+            aday = {i for i in aday if _aile(ag.seg[i]["sistem"]) == _aile(ipucu)}
         olc = sorted((d, i) for i in aday for d in [_nokta_dogru(p, ag.xy[ag.seg[i]["a"]], ag.xy[ag.seg[i]["b"]])[0]] if d <= menzil)
         if not olc:
             continue
@@ -982,10 +1146,64 @@ def _baslik_turu(metin: str) -> str:
     return "plan" if re.search(r"\bPLANI\b", f) else ""
 
 
+def _dikdortgenler(kayitlar: list[dict], carpan: float) -> list[tuple[float, float, float, float]]:
+    """Herhangi bir katmandaki büyük (≥20×10 m) eksen hizalı kapalı dikdörtgenler (pafta/plan çerçevesi)."""
+    out = set()
+    for k in kayitlar:
+        nk = k.get("noktalar") or []
+        if k["tur"] != "polyline" or not 4 <= len(nk) <= 6 or math.dist(nk[0][:2], nk[-1][:2]) > 1e-6:
+            continue
+        xs, ys = [q[0] for q in nk], [q[1] for q in nk]
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+        if (x1 - x0) * carpan < 20 or (y1 - y0) * carpan < 10:
+            continue
+        if all(abs(q[0] - x0) < 1e-6 or abs(q[0] - x1) < 1e-6 for q in nk) and all(abs(q[1] - y0) < 1e-6 or abs(q[1] - y1) < 1e-6 for q in nk):
+            out.add((round(x0, 1), round(y0, 1), round(x1, 1), round(y1, 1)))
+    return sorted(out)
+
+
+def _plan_cerceveleri(kayitlar: list[dict], carpan: float) -> list[dict]:
+    """Her plan başlığı kendi dikdörtgen çerçevesinin içindeyse (tam bir plan çerçevesi) bölgeleri doğrudan çerçevelerden kurar.
+    Aynı dosyada birden çok pafta (sıhhi, ısıtma, havalandırma...) üst üste dizilmişse bölge adına paftanın adı eklenir.
+    En az 2 plan çerçevesi bulunamazsa [] döner (ızgara yöntemi kullanılır)."""
+    rects = _dikdortgenler(kayitlar, carpan)
+    if len(rects) < 3:
+        return []
+    basl = [(k["nokta"], k["metin"], _baslik_turu(k["metin"])) for k in kayitlar if k["tur"] == "yazi" and k.get("nokta")]
+    plan_b = [b for b in basl if b[2] == "plan"]
+    alan = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    iceri = lambda r, q: r[0] <= q[0] <= r[2] and r[1] <= q[1] <= r[3]
+    planlar = []
+    for r in rects:
+        ic = [b for b in plan_b if iceri(r, b[0])]
+        if len(ic) == 1 and not any(o != r and iceri(r, ((o[0] + o[2]) / 2, (o[1] + o[3]) / 2)) and alan(o) < alan(r) and any(iceri(o, b[0]) for b in ic) for o in rects):
+            planlar.append((r, ic[0]))
+    if len(planlar) < 2:
+        return []
+    sayfa_ad = re.compile(r"TESISATI\b|PROJESI\b|INSTALASYONU\b")
+    sayfa_yok = re.compile(r"MUELLIF|ADI SOYADI|PROJE ADI|KULLAN|SEMBOL|CIHAZ")
+    out = []
+    for r, (nk, metin, tur) in planlar:
+        dis = [o for o in rects if o != r and o[0] <= r[0] and o[1] <= r[1] and o[2] >= r[2] and o[3] >= r[3] and alan(o) > alan(r)]
+        ad = re.sub(r"\s*[-–]?\s*[ÖO]L[ÇC]EK.*$", "", metin, flags=re.I).strip()
+        if dis:
+            o = min(dis, key=alan)
+            adaylar = [k for k in kayitlar if k["tur"] == "yazi" and k.get("nokta") and iceri(o, k["nokta"]) and not iceri(r, k["nokta"])
+                       and len(k["metin"]) < 60 and _CERCEVE.search(fold(k["katman"])) and sayfa_ad.search(fold(k["metin"]).upper()) and not sayfa_yok.search(fold(k["metin"]).upper())]
+            if adaylar:
+                a = min(adaylar, key=lambda k: abs(k["nokta"][1] - (r[1] + r[3]) / 2))
+                ad = f"{a['metin'].strip()} / {ad}"
+        out.append({"ad": ad, "tur": "plan", "pencere": r})
+    return sorted(out, key=lambda c: (-c["pencere"][3], c["pencere"][0]))
+
+
 def bolgeleri_bul(kayitlar: list[dict], carpan: float) -> list[dict]:
     """Aynı sayfadaki planları, kolon şemalarını ve detayları ayırır: geometriyi 2 m'lik ızgarada kümeler (planlar arasındaki
     boşluk kümeyi böler), her kümeyi en yakın başlık yazısıyla adlandırır ('ZEMİN KAT PLANI'). Çerçeve/antet katmanları atlanır.
     Döndürür: [{'ad', 'tur': plan|kolon|detay|diger, 'pencere': (x0,y0,x1,y1)}]."""
+    cb = _plan_cerceveleri(kayitlar, carpan)
+    if cb:
+        return cb
     hucre = 2.0 / carpan
     dolu: set[tuple[int, int]] = set()
     for k in kayitlar:
@@ -1136,11 +1354,21 @@ def malzeme_listesi(p: dict) -> str:
     carpan, kaynak_c = carpan_bul(veri.get("insunits"), p.get("birim_carpan"))
     if carpan is None:
         return "Yapılamadı: çizimde birim bilgisi yok. Kullanıcıya mm mi cm mi diye sor ve birim_carpan ver (mm: 0,001; cm: 0,01; m: 1); tahmin etme."
+    uyari: list[str] = []
+    birim_notu = ""
+    oner, neden = birim_kontrol(veri["kayitlar"], carpan)
+    if oner is not None:
+        if p.get("birim_carpan") in (None, ""):
+            birim_notu = f"BİRİM DÜZELTİLDİ: {neden} Paftalara göre {_fm(oner, 3)} çarpanı kullanıldı (çizim birimi yanlış girilmiş görünüyor). Yanlışsa birim_carpan ile ver."
+            carpan, kaynak_c = oner, f"pafta ölçeğinden çıkarıldı (çarpan {oner})"
+        else:
+            uyari.append(neden + " Verdiğin birim_carpan kullanıldı; emin ol.")
+    if birim_notu:
+        uyari.append(birim_notu)
     w = _pencere(p)
     kayit = [k for k in veri["kayitlar"] if w is None or _ici(k, w)]
     if not kayit:
         return "Yapılamadı: seçilen alanda okunabilen eleman yok."
-    uyari: list[str] = []
     tum_bolge = bolgeleri_bul(veri["kayitlar"], carpan) if w is None else []
     isim = fold(str(p.get("bolge") or ""))
     hedef: list[dict] | None = None
@@ -1149,6 +1377,9 @@ def malzeme_listesi(p: dict) -> str:
         if not hedef:
             return "Yapılamadı: bu adda bölge bulunamadı. Bölgeler: " + "; ".join(b["ad"] for b in tum_bolge) + "."
         kayit = [k for k in kayit if any(_ici(k, b["pencere"]) for b in hedef)]
+        kayit, tekrar_blok = blok_tekrar_ayikla(kayit, hedef, carpan)
+        if tekrar_blok:
+            uyari.append(f"{tekrar_blok} blok başka paftada aynı yerde referans olarak tekrar çizilmiş (aynı kat planı); bir kez sayıldı.")
     elif len(tum_bolge) > 1:
         uyari.append(f"Çizimde {len(tum_bolge)} ayrı bölge var ({', '.join(b['ad'] for b in tum_bolge[:8])}); hepsi BİRLİKTE sayıldı, plan ile detay/şema üst üste biner. bolge=planlar ya da bolge='zemin kat' ver.")
     kurallar = kurallari_yukle()
@@ -1160,11 +1391,19 @@ def malzeme_listesi(p: dict) -> str:
     yay_m: dict[tuple[str, str], float] = {}
     boru_katman: set[str] = set()
     sayilmayan: dict[str, float] = {}
+    sembol = sembol_katmanlari(kayit, carpan)
+    atlanan_anot: dict[str, float] = {}
     for k in kayit:
+        if k["tur"] not in ("yazi", "blok") and (anotasyon_katmani(k["katman"]) or k["katman"] in sembol):
+            atlanan_anot[k["katman"]] = atlanan_anot.get(k["katman"], 0.0) + (k.get("uzunluk") or 0.0) * carpan
+            continue
         if k["tur"] == "yazi":
-            c = cap_norm(cap_oku(k["metin"], "boru", kesin=True))
+            c = vrf_cift(k["metin"]) or cap_norm(cap_oku(k["metin"], "boru", kesin=True))
+            ys = yazi_sistemi(k["katman"], k["metin"], kurallar)
+            if not c and ys and re.fullmatch(r"\s*\d{2,3}\s*", k["metin"] or "") and 15 <= int(k["metin"]) <= 315:
+                c = f"Ø{int(k['metin'])}"  # boru katmanındaki yalın sayı (örn. yoğuşma hattında '50') mm çap kabul edilir
             if c:
-                yazilar.append((k["nokta"], c, yazi_sistemi(k["katman"], k["metin"], kurallar)))
+                yazilar.append((k["nokta"], c, ys or ("VRF bakır boru (sıvı+gaz)" if "+" in c else "")))
             continue
         if k["tur"] == "blok":
             bloklar.append(k)
@@ -1175,7 +1414,7 @@ def malzeme_listesi(p: dict) -> str:
         elif r is not None and r["disiplin"] == "mekanik" and r["cap"] == "boru":
             sistem = r["kalem"]
         else:
-            if k["uzunluk"] > 0:
+            if k["uzunluk"] > 0 and not (r is not None and r["cap"] == "kanal" and r["disiplin"] == "mekanik"):
                 sayilmayan[k["katman"]] = sayilmayan.get(k["katman"], 0.0) + k["uzunluk"] * carpan
             continue
         boru_katman.add(k["katman"])
@@ -1186,6 +1425,8 @@ def malzeme_listesi(p: dict) -> str:
         nk = k["noktalar"]
         for a, b in zip(nk, nk[1:]):
             ag.ekle(a, b, sistem, cap, k["katman"])
+    if atlanan_anot:
+        uyari.append("Boru sayılmayan etiket/sembol katmanları: " + ", ".join(f"{kt.split('SA-SE')[-1].strip() or kt} ({_fm(v)} m)" for kt, v in sorted(atlanan_anot.items(), key=lambda x: -x[1])[:5]) + " (çap yazısı çıkma çizgileri ya da sembol, boru değil).")
     if not ag.seg and not yay_m:
         return ("Tamamlandı: boru olarak sınıflanan parça bulunamadı. Boru katmanlarının adını boru_katmanlari ile ver (virgülle) ya da kural_ekle ile tanıt."
                 + (" Sayılmayan katmanlar: " + ", ".join(sorted(sayilmayan)[:8]) + "." if sayilmayan else ""))
@@ -1280,13 +1521,34 @@ def malzeme_listesi(p: dict) -> str:
             notlar.append("ÇAP BULUNAMADI, elle kontrol et")
         if _supheli(sistem, cap):
             notlar.append("ŞÜPHELİ çap: bu sistem için alışılmadık, yazı başka sisteme ait olabilir")
-        satir(sistem, "Boru", cap, round(m, 2), "m", "; ".join(notlar), (math.ceil(m / cubuk) if cubuk else ""))
+        if "+" in cap:  # VRF bakır boru çifti: aynı güzergâhta sıvı ve gaz hattı
+            sv, gz = cap.split("+", 1)
+            satir(sistem, "Bakır boru, sıvı hattı", sv, round(m, 2), "m", "; ".join(notlar + ["VRF çifti: aynı güzergâh"]))
+            satir(sistem, "Bakır boru, gaz hattı", gz, round(m, 2), "m", "; ".join(notlar + ["VRF çifti: aynı güzergâh"]))
+        else:
+            satir(sistem, "Boru", cap, round(m, 2), "m", "; ".join(notlar), (math.ceil(m / cubuk) if cubuk else ""))
     for (sistem, ad_, cap), n in sorted(fit.items()):
         satir(sistem, ad_ + " (tahmini)", cap, n, "adet", "2B plandan düğüm sayımı")
+    kanal = kanal_cikar(kayit, kurallar, carpan, max(mesafe_m, 3.0))
+    for (sistem, ebat), g in sorted(kanal.items()):
+        eksen = g["kenar_m"] / 2.0 * (1 + fire / 100.0)
+        alan = ""
+        if ebat != "ebat belirtilmemiş":
+            a_, b_ = (int(x) for x in ebat.split("x"))
+            alan = f"; sac alanı ≈ {_fm(eksen * 2 * (a_ + b_) / 100.0)} m²"
+        satir(sistem, "Galvaniz sac kanal (tahmini)", ebat + (" cm" if ebat[0].isdigit() else ""), round(eksen, 2), "m",
+              f"çift çizgi: kenar çizgileri toplamı {_fm(g['kenar_m'])} m ÷ 2 = eksen uzunluğu{alan}. Ebat en yakın yazıdan; KONTROL ET")
+    toplu_tur = {"Sprinkler başlığı", "Müdahale kapağı", "VRF iç ünite", "Yangın dolabı", "Menfez / difüzör", "Sıhhi cihaz", "Güneş kolektörü", "Bağlantı musluğu", "Pislik tutucu", "Çekvalf", "Radyatör"}
+    toplu: dict[tuple, int] = {}
     for (kalem, cap, bad, kat, sistem, durum), g in sorted(blok_satir.items()):
         if kalem == "Tanımsız blok" and not durum.startswith(("boru üzerinde", "adı ")):
             continue
+        if kalem in toplu_tur and not durum.startswith("adı "):  # çapı olmayan donatılar boru çapına bölünmeden tek satırda toplanır
+            toplu[(kalem, bad)] = toplu.get((kalem, bad), 0) + g["adet"]
+            continue
         satir(sistem, f"{kalem}: {bad}", cap, g["adet"], "adet", "SINIFI KONTROL ET" if kalem == "Tanımsız blok" else durum)
+    for (kalem, bad), n in sorted(toplu.items()):
+        satir("", f"{kalem}: {bad}", "", n, "adet", "çizimdeki blok sayısı")
     boru_sf = [[s, c, round(g["m"], 2), round(g["katman"], 2), round(g["yazı"], 2), round(g["komşu"], 2), round(g["varsayılan"], 2), round(g["yok"], 2), g["n"]] for (s, c), g in sorted(boru.items())]
     fit_sf = [[s, a, c, n] for (s, a, c), n in sorted(fit.items())]
     blok_sf = [[bad, kat, kalem, cap, durum, g["adet"], sistem] for (kalem, cap, bad, kat, sistem, durum), g in sorted(blok_satir.items(), key=lambda x: (x[0][5], x[0][2]))]
@@ -1312,6 +1574,8 @@ def malzeme_listesi(p: dict) -> str:
     if "toplam" in veri and veri["okunan"] < veri["toplam"]:
         uyari.append(f"Çizimde {veri['toplam']} varlık var, yalnız ilk {veri['okunan']} okundu; liste eksik (tarama_siniri artır).")
         notlar_sf.append(["UYARI", uyari[-1]])
+    if kanal:
+        uyari.append("Havalandırma kanalı çift çizgi kabul edildi (eksen = kenar çizgileri ÷ 2); ebatlar en yakın AxB yazısından alındı, kontrol et.")
     if sayilmayan:
         top = sorted(sayilmayan.items(), key=lambda x: -x[1])[:6]
         uyari.append("Boru sayılmayan katmanlar: " + ", ".join(f"{k} ({_fm(v)} m)" for k, v in top) + ". Boruysa boru_katmanlari ile ver.")

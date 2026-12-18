@@ -233,9 +233,9 @@ class DxfMetrajTesti(unittest.TestCase):
     def test_bozuk_kural_dosyasi_cokertmez(self):
         (self.tp / "cad").mkdir()
         self.m.KURAL_DOSYASI.write_text("{bozuk", "utf-8")
-        self.assertEqual(self.m.kurallari_yukle()[0]["kalem"], "Pis su borusu")
+        self.assertIn("Pis su borusu", [r["kalem"] for r in self.m.kurallari_yukle()])
         self.m.KURAL_DOSYASI.write_text(json.dumps({"kurallar": [{"disiplin": "x"}, "abc", {"disiplin": "mekanik", "kalem": "A", "anahtar": []}]}), "utf-8")
-        self.assertEqual(self.m.kurallari_yukle()[0]["kalem"], "Pis su borusu")
+        self.assertIn("Pis su borusu", [r["kalem"] for r in self.m.kurallari_yukle()])
 
     def test_kural_sifirla_onaysiz_silmez(self):
         self.m.run({"islem": "kural_ekle", "disiplin": "mekanik", "kalem": "A", "anahtar": "b"})
@@ -565,6 +565,75 @@ class ProjeListesiTesti(MalzemeListesiTesti):
         bos = self.tp / "bos"
         bos.mkdir()
         self.assertIn("DXF bulunamadı", self.m.run({"islem": "proje_listesi", "dosya_yolu": str(bos)}))
+
+
+class GercekProjeOgrenmeTesti(MalzemeListesiTesti):
+    """araban toplu.dxf'ten öğrenilenler: etiket katmanı, VRF çifti, birim çelişkisi, kanal, Türkçe/İngilizce katman adları."""
+
+    def test_katman_adlari(self):
+        k = self.m.kurallari_yukle()
+        ad = lambda n, o="uzunluk": (self.m.siniflandir(n, "", o, k) or {}).get("kalem")
+        self.assertEqual(ad("xx Mm Mech SA-SE Water Potable-PPRC"), "Temiz su borusu")
+        self.assertEqual(ad("xx Mm Mech SA-SE Water Hot-PPRC"), "Sıcak su borusu")
+        self.assertEqual(ad("xx Mm Mech SA-SE Water Gray-PPRC"), "Gri su borusu")
+        self.assertEqual(ad("xx Mm Mech SA-SE Water Waste"), "Pis su borusu")
+        self.assertEqual(ad("xx Mm Mech SA-SE Vrf Bakır Boru"), "VRF bakır boru (sıvı+gaz)")
+        self.assertEqual(ad("xx Mm Mech SA-SE Havalandima Ufleme kanalı-Galvaniz Ceilk 2"), "Havalandırma kanalı")
+        self.assertEqual(ad("xx Mm Mech SA-SE Havalandırma Dagitici Menfez1"), "Menfez / difüzör (sembol çizgisi)")
+        self.assertEqual(ad("xx Mm Mech SA-SE Sprink (pendant+upright)", "adet"), "Sprinkler başlığı")
+
+    def test_etiketler(self):
+        o = lambda t: self.m.cap_norm(self.m.cap_oku(self.m.yazi_temizle(t), "boru", kesin=True))
+        self.assertEqual(o("S.S Ø25-1,5 yb"), "Ø25")
+        self.assertEqual(o('1 1/4"-3 SPR'), "DN32")
+        self.assertEqual(o("Ø100-10 SB"), "Ø100")
+        self.assertEqual(o('8"'), "DN200")
+        self.assertEqual(self.m.vrf_cift('156,7 kW-3/4"-1 5/8"'), '3/4"+1 5/8"')
+        self.assertEqual(self.m.vrf_cift("Qs:7,1 Kw."), "")
+
+    def test_etiket_ve_sembol_katmani_boru_degil(self):
+        self.assertTrue(self.m.anotasyon_katmani("xx Mm Mech SA-SE Temiz Su Boru capi"))
+        self.assertFalse(self.m.anotasyon_katmani("xx Mm Mech SA-SE Water Hot-PPRC"))
+
+    def test_birim_celiskisi(self):
+        # 1/50 ölçekli paftalar 5450 birim aralıkta: mm olamaz (kâğıt 11 cm), cm doğru (1,09 m)
+        kay = [{"tur": "yazi", "katman": "0", "metin": "ZEMİN KAT PLANI ÖLÇEK: 1/50", "nokta": (x, 0.0)} for x in (0, 5450, 10900)]
+        oner, _ = self.m.birim_kontrol(kay, 0.001)
+        self.assertEqual(oner, 0.01)
+        self.assertEqual(self.m.birim_kontrol(kay, 0.01)[0], None)
+
+    def test_pafta_aralikli_alt_alta_projeler(self):
+        def cerceve(x0, y0, x1, y1):
+            return {"tur": "polyline", "katman": "0", "noktalar": [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)], "uzunluk": 2 * (x1 - x0 + y1 - y0), "kapali": True}
+        kay = []
+        for i, sayfa in enumerate(("SIHHI TESISAT PROJESI", "ISITMA TESISATI PROJESI")):
+            y = -i * 5000.0
+            kay.append(cerceve(-1000, y - 4500, 11000, y))
+            for j, kat in enumerate(("ZEMIN KAT PLANI", "1. KAT PLANI")):
+                x = j * 5500.0
+                kay.append(cerceve(x + 50, y - 4450, x + 5450, y - 50))
+                kay.append({"tur": "yazi", "katman": "0", "metin": kat + " OLCEK: 1/50", "nokta": (x + 4000, y - 4000)})
+            kay.append({"tur": "yazi", "katman": "Antet", "metin": sayfa, "nokta": (-500.0, y - 300)})
+        b = self.m.bolgeleri_bul(kay, 0.01)
+        self.assertEqual(len(b), 4)
+        self.assertEqual({x["ad"].split(" / ")[0] for x in b}, {"SIHHI TESISAT PROJESI", "ISITMA TESISATI PROJESI"})
+
+    def test_kanal_cift_cizgi_eksen(self):
+        k = self.m.kurallari_yukle()
+        kay = [{"tur": "cizgi", "katman": "Mech Ufleme kanal", "noktalar": [(0, 0), (1000, 0)], "uzunluk": 1000.0},
+               {"tur": "cizgi", "katman": "Mech Ufleme kanal", "noktalar": [(0, 40), (1000, 40)], "uzunluk": 1000.0},
+               {"tur": "yazi", "katman": "Y", "metin": "40x20", "nokta": (500.0, 20.0)}]
+        r = self.m.kanal_cikar(kay, k, 0.01, 3.0)
+        (sistem, ebat), g = next(iter(r.items()))
+        self.assertEqual((sistem, ebat), ("Üfleme kanalı", "40x20"))
+        self.assertAlmostEqual(g["kenar_m"] / 2, 10.0)
+
+    def test_ayni_kat_tekrar_blok_bir_kez(self):
+        hedef = [{"ad": "SIHHI / ZEMIN", "pencere": (0, 0, 100, 100)}, {"ad": "YANGIN / ZEMIN", "pencere": (200, 0, 300, 100)}]
+        kay = [{"tur": "blok", "katman": "Sprink", "blok": "S", "nokta": (10.0, 10.0)}, {"tur": "blok", "katman": "Sprink", "blok": "S", "nokta": (210.0, 10.0)}]
+        yeni, n = self.m.blok_tekrar_ayikla(kay, hedef, 0.01)
+        self.assertEqual((len(yeni), n), (1, 1))
+        self.assertGreaterEqual(yeni[0]["nokta"][0], 200)  # sprinkler yangın paftasında kalır
 
 
 class BolgeTesti(unittest.TestCase):
